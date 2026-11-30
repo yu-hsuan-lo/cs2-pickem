@@ -14,6 +14,6 @@
     { "name": "WRITE_LIMIT", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } }
   ],
   // public Turnstile site key (the secret is the Worker secret TURNSTILE_SECRET); empty = Turnstile off
-  "vars": { "TURNSTILE_SITEKEY": "" },
+  "vars": { "TURNSTILE_SITEKEY": "0x4AAAAAAGZ_YXnuH3FxM5i9" },
   "observability": { "enabled": true }
 }
