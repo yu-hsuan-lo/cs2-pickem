@@ -59,3 +59,17 @@ CREATE TABLE IF NOT EXISTS live_hist (
   r1 INTEGER, r2 INTEGER,       -- rounds in the current map
   PRIMARY KEY (fixture_id, at)
 );
+
+-- abuse counters (src/guard.js): wrong PINs / admin passwords and new entries, per key, in a fixed window
+CREATE TABLE IF NOT EXISTS guard (
+  k TEXT PRIMARY KEY,
+  n INTEGER NOT NULL,
+  until INTEGER NOT NULL
+);
+
+-- OddsPapi keys added on the admin page (spent after the secrets ODDSPAPI_KEY… except the last one)
+CREATE TABLE IF NOT EXISTS api_keys (
+  k TEXT PRIMARY KEY,
+  added_at TEXT NOT NULL,
+  removed_at TEXT
+);

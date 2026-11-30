@@ -8,6 +8,7 @@
 // Usage:
 //   node scripts/browser-check.mjs <outDir> --state state.json [--history history.json] [--tab s2]   local public/ + data files
 //   node scripts/browser-check.mjs <outDir> --live [--tab s2]                                        the deployed site
+//   add --lang en|zh and/or --theme light|dark to open the page with that choice saved (public/i18n.js)
 // Writes screenshots to <outDir> and prints console errors and what the chart readout showed while hovering.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,10 +28,12 @@ const outDir = args[0];
 const opt = (k) => { const i = args.indexOf(k); return i > 0 ? args[i + 1] : null; };
 const live = args.includes('--live');
 const tab = opt('--tab');
+const lang = opt('--lang');
+const theme = opt('--theme');
 if (!outDir || (!live && !opt('--state'))) { console.error('usage: see the top of this file'); process.exit(1); }
 fs.mkdirSync(outDir, { recursive: true });
 const base = live ? 'https://cs2.majorpickem.workers.dev/' : 'https://cs2.local/';
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
 
 // Chromium ignores the *_PROXY variables; pass the proxy on when there is one (e.g. in a sandbox)
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy;
@@ -42,6 +45,9 @@ const proxyOpt = (() => { // credentials in the URL have to go separately
 const browser = await chromium.launch({ chromiumSandbox: false, args: ['--no-sandbox', '--disable-gpu'], ...proxyOpt });
 for (const [name, viewport, touch] of [['desktop', { width: 1400, height: 1000 }, false], ['phone', { width: 390, height: 844 }, true]]) {
   const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: 2 });
+  await ctx.addInitScript(([l, t]) => {
+    try { if (l) localStorage.setItem('lang', l); if (t) localStorage.setItem('theme', t); } catch { /* opaque origin */ }
+  }, [lang, theme]);
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -71,7 +77,7 @@ for (const [name, viewport, touch] of [['desktop', { width: 1400, height: 1000 }
   const lines = [`${name}:`];
   // let the 1,000,000-run pass finish (it re-renders the page), then make sure nothing keeps re-rendering
   const t0 = Date.now();
-  await page.waitForFunction(() => !(document.querySelector('#sync')?.textContent || '').includes('精算'), null, { timeout: 180000 })
+  await page.waitForFunction(() => !/精算|refining/.test(document.querySelector('#sync')?.textContent || ''), null, { timeout: 180000 })
     .then(() => lines.push(`  deep pass done ${((Date.now() - t0) / 1000).toFixed(1)} s after the chart appeared`))
     .catch(() => lines.push('  deep pass still running after 3 min'));
   const rerenders = await page.evaluate(() => new Promise((done) => {

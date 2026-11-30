@@ -3,6 +3,9 @@ import {
   API_BASE, parseScores, parseLive, scoreIsFinal, closingFromHistorical, oddsFromTournamentFixture, fixtureRow,
 } from './oddspapi.js';
 import { LP_API, parseLpMatches, lpMapNames, lpResults, lpLearnPairs, lpSeeds } from './liquipedia.js';
+import {
+  clientIp, burstOk, lockedUntil, bump, bumpStmt, clear, sweep, sameSecret, crossSite, readJson, turnstileOk, SECURITY_HEADERS,
+} from './guard.js';
 
 const TOURNAMENT_ID = 400014; // OddsPapi "PGL Major Singapore" (Counter-Strike 2)
 const ODDS_BOOK = 'pinnacle';
@@ -106,10 +109,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function json(data, status = 200) {
   return new Response(typeof data === 'string' ? data : JSON.stringify(data), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...SECURITY_HEADERS },
   });
 }
-const fail = (status, error) => json({ error }, status);
+// `code` lets the page show the message in its own language (public/i18n.js, err.*); `error` is the Chinese text.
+const fail = (status, error, code) => json(code ? { error, code } : { error }, status);
+
+// ---------- abuse limits (src/guard.js) ----------
+const LIMITS = {
+  pinPerEntry: 10, // wrong PINs per entry per hour
+  pinPerIp: 30, // wrong PINs per IP per hour, over all entries
+  adminPerIp: 10, // wrong admin passwords per IP per hour
+  newPerIp: 15, // new entries per IP per hour
+  entriesPerStage: 500,
+  bodyBytes: 16 * 1024, // entry requests; admin requests may carry a 300 KB logo
+};
 
 // ---------- tiny key/value table ----------
 async function kvRaw(env, k) {
@@ -129,15 +143,37 @@ const kvSet = (env, k, v) => kvStmt(env, k, JSON.stringify(v)).run();
 const oddsHistStmt = (env, id, at, o1, o2, kind) =>
   env.DB.prepare('INSERT OR IGNORE INTO odds_hist (fixture_id, at, o1, o2, kind) VALUES (?, ?, ?, ?, ?)').bind(id, at, o1, o2, kind);
 // Every price and live score the cron has stored, compact: {odds: [[id, at, o1, o2]…], live: [[id, at, s1, s2, r1, r2]…]}.
+// The whole history is a few thousand rows, so each isolate keeps the last answer while the state version is the
+// same (history rows are only written by a sync that also rebuilds the state), at most 5 minutes.
+let histCache = null; // {ver, at, body}
 async function getHistory(env) {
+  const ver = await kvGet(env, 'state_ver', 0);
+  if (histCache && histCache.ver === ver && Date.now() - histCache.at < 5 * MIN) return json(histCache.body);
   const [o, l] = await env.DB.batch([
     env.DB.prepare('SELECT fixture_id, at, o1, o2 FROM odds_hist ORDER BY fixture_id, at'),
     env.DB.prepare('SELECT fixture_id, at, s1, s2, r1, r2 FROM live_hist ORDER BY at'),
   ]);
-  return json({
+  const body = JSON.stringify({
     odds: o.results.map((r) => [r.fixture_id, r.at, r.o1, r.o2]),
     live: l.results.map((r) => [r.fixture_id, r.at, r.s1, r.s2, r.r1, r.r2]),
   });
+  histCache = { ver, at: Date.now(), body };
+  return json(body);
+}
+
+// Identifies the deployed front end, so open pages can offer a reload after a deploy: a hash of the static files'
+// ETags, worked out once per isolate (a deploy starts new isolates). '' when they cannot be read; pages ignore ''.
+let buildId = null;
+async function frontBuild(env, req) {
+  if (buildId != null) return buildId;
+  let tags = '';
+  try {
+    const files = ['/index.html', '/app.js', '/i18n.js', '/sim-core.js', '/style.css'];
+    const res = await Promise.all(files.map((f) => env.ASSETS.fetch(new Request(new URL(f, req.url), { method: 'HEAD' }))));
+    tags = res.map((r) => r.headers.get('etag') || '').join('|');
+  } catch { /* no assets binding (tests) */ }
+  buildId = tags.replace(/\|/g, '') ? (await sha256hex(tags)).slice(0, 12) : '';
+  return buildId;
 }
 
 // ---------- public state snapshot (one row read per poll) ----------
@@ -186,14 +222,16 @@ function publicSync(meta) {
   };
 }
 
-async function getState(env, clientV) {
+async function getState(env, req, clientV) {
   let ver = await kvGet(env, 'state_ver', 0);
   if (!ver) ver = await rebuildState(env);
   const meta = await kvGet(env, 'meta', {});
   const sync = JSON.stringify(publicSync(meta));
-  if (clientV && Number(clientV) === Number(ver)) return json(`{"same":true,"v":${Number(ver)},"sync":${sync}}`);
+  // cfg.build: see frontBuild; cfg.ts: the Turnstile site key (null while Turnstile is not set up)
+  const cfg = JSON.stringify({ build: await frontBuild(env, req), ts: (env.TURNSTILE_SECRET && env.TURNSTILE_SITEKEY) || null });
+  if (clientV && Number(clientV) === Number(ver)) return json(`{"same":true,"v":${Number(ver)},"sync":${sync},"cfg":${cfg}}`);
   const raw = await kvRaw(env, 'state');
-  return json(`{"sync":${sync},"state":${raw}}`);
+  return json(`{"sync":${sync},"cfg":${cfg},"state":${raw}}`);
 }
 
 // ---------- entries ----------
@@ -209,7 +247,17 @@ async function checkPin(stored, pin) {
   const [salt, hash] = String(stored).split(':');
   return typeof pin === 'string' && (await sha256hex(`${salt}:${pin}`)) === hash;
 }
-const isAdmin = (req, env) => !!env.ADMIN_PASSWORD && req.headers.get('x-admin-password') === env.ADMIN_PASSWORD;
+// Admin password check: 'none' (no password sent), 'ok', 'bad' or 'locked'. Wrong passwords are counted per IP
+// on every route that accepts one (the admin API and entry edits), so neither can be used to guess it.
+async function adminAuth(req, env) {
+  const pw = req.headers.get('x-admin-password');
+  if (!pw) return 'none';
+  const k = `adm:${clientIp(req)}`;
+  if (await lockedUntil(env, k, LIMITS.adminPerIp)) return 'locked';
+  if (env.ADMIN_PASSWORD && (await sameSecret(pw, env.ADMIN_PASSWORD))) return 'ok';
+  await bump(env, k, HOUR);
+  return 'bad';
+}
 
 async function stageTeams(env, st) {
   const r = await env.DB.prepare('SELECT p1, p2 FROM fixtures WHERE start_time >= ? AND start_time < ? AND (status IS NULL OR status != 3)')
@@ -221,81 +269,104 @@ async function stageTeams(env, st) {
 
 async function validatePicks(env, stage, picks) {
   const st = STAGES.find((s) => s.id === stage);
-  if (!st) return { error: '未知的階段' };
+  if (!st) return { error: '未知的階段', code: 'stage' };
   const ok = (x) => typeof x === 'string' && x.length > 0 && x.length <= 40;
   let clean;
   if (st.type === 'swiss') {
     const { w30, l03, adv } = picks || {};
     if (!Array.isArray(w30) || w30.length !== 2 || !Array.isArray(l03) || l03.length !== 2 || !Array.isArray(adv) || adv.length !== 6) {
-      return { error: '需要 2 隊 3-0、6 隊晉級、2 隊 0-3' };
+      return { error: '需要 2 隊 3-0、6 隊晉級、2 隊 0-3', code: 'swiss_shape' };
     }
     const all = [...w30, ...l03, ...adv];
-    if (!all.every(ok)) return { error: '隊名格式錯誤' };
-    if (new Set(all).size !== 10) return { error: '同一隊不能選兩次' };
+    if (!all.every(ok)) return { error: '隊名格式錯誤', code: 'team_format' };
+    if (new Set(all).size !== 10) return { error: '同一隊不能選兩次', code: 'dup_team' };
     clean = { w30, l03, adv };
   } else {
     const { qf, sf, ch } = picks || {};
     if (!Array.isArray(qf) || qf.length !== 4 || !Array.isArray(sf) || sf.length !== 2 || !ok(ch)) {
-      return { error: '需要 4 個八強勝方、2 個四強勝方、1 個冠軍' };
+      return { error: '需要 4 個八強勝方、2 個四強勝方、1 個冠軍', code: 'po_shape' };
     }
-    if (![...qf, ...sf].every(ok) || new Set(qf).size !== 4 || new Set(sf).size !== 2) return { error: '選擇重複或格式錯誤' };
-    if (!sf.every((t) => qf.includes(t)) || !sf.includes(ch)) return { error: '四強和冠軍要從前一輪選的隊伍中挑' };
+    if (![...qf, ...sf].every(ok) || new Set(qf).size !== 4 || new Set(sf).size !== 2) return { error: '選擇重複或格式錯誤', code: 'po_dup' };
+    if (!sf.every((t) => qf.includes(t)) || !sf.includes(ch)) return { error: '四強和冠軍要從前一輪選的隊伍中挑', code: 'po_chain' };
     clean = { qf, sf, ch };
   }
   const teams = await stageTeams(env, st);
-  if (!teams.size) return { error: '這個階段的對戰還沒公布' };
+  if (!teams.size) return { error: '這個階段的對戰還沒公布', code: 'no_fixtures' };
   const flat = st.type === 'swiss' ? [...clean.w30, ...clean.l03, ...clean.adv] : [...clean.qf];
-  if (!flat.every((t) => teams.has(t))) return { error: '有隊伍不在這個階段' };
+  if (!flat.every((t) => teams.has(t))) return { error: '有隊伍不在這個階段', code: 'not_in_stage' };
   return { picks: clean };
 }
 
+// Control characters, zero-width and bidi-override characters (which could disguise a name) are removed.
 function cleanName(n) {
-  if (typeof n !== 'string' || n.includes('�')) return '';
-  return n.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20);
+  if (typeof n !== 'string' || n.includes('\ufffd')) return '';
+  return n.replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '')
+    .replace(/\s+/g, ' ').trim().slice(0, 20);
 }
 
 async function createEntry(req, env) {
-  const b = await req.json().catch(() => null);
-  if (!b) return fail(400, '格式錯誤');
+  const b = await readJson(req, LIMITS.bodyBytes);
+  if (!b) return fail(400, '格式錯誤', 'bad_request');
   const name = cleanName(b.name);
-  if (!name) return fail(400, '請輸入名字');
-  if (typeof b.pin !== 'string' || b.pin.length < 4 || b.pin.length > 12) return fail(400, 'PIN 需要 4 到 12 個字元');
+  if (!name) return fail(400, '請輸入名字', 'name');
+  if (typeof b.pin !== 'string' || b.pin.length < 4 || b.pin.length > 12) return fail(400, 'PIN 需要 4 到 12 個字元', 'pin_len');
+  const ip = clientIp(req);
+  const ipKey = `new:${ip}`;
+  if (await lockedUntil(env, ipKey, LIMITS.newPerIp)) return fail(429, '這個網路新增太多份作業了，請過一小時再試', 'too_many_new');
   const v = await validatePicks(env, b.stage, b.picks);
-  if (v.error) return fail(400, v.error);
+  if (v.error) return fail(400, v.error, v.code);
+  if (!(await turnstileOk(env, b.turnstile, ip))) return fail(403, '人機驗證沒有通過，請再試一次', 'turnstile');
+  const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM entries WHERE stage = ?').bind(b.stage).first();
+  if (count && count.n >= LIMITS.entriesPerStage) return fail(409, '這個階段的作業已經額滿', 'full');
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   try {
     await env.DB.prepare('INSERT INTO entries (id, stage, name, picks, pin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .bind(id, b.stage, name, JSON.stringify(v.picks), await makePin(b.pin), now, now).run();
   } catch (e) {
-    if (String(e).includes('UNIQUE')) return fail(409, '這個名字在這個階段已經有人用了');
+    if (String(e).includes('UNIQUE')) return fail(409, '這個名字在這個階段已經有人用了', 'name_taken');
     throw e;
   }
+  await bump(env, ipKey, HOUR);
   await rebuildState(env);
   return json({ id });
 }
 
+// The entry, if the request carries its PIN or the admin password. Wrong PINs are counted per entry and per IP.
 async function loadEntryAuthed(req, env, id, pin) {
   const e = await env.DB.prepare('SELECT * FROM entries WHERE id = ?').bind(id).first();
-  if (!e) return { res: fail(404, '找不到這份作業') };
-  if (!isAdmin(req, env) && !(await checkPin(e.pin, pin))) return { res: fail(403, 'PIN 錯誤') };
+  if (!e) return { res: fail(404, '找不到這份作業', 'not_found') };
+  const admin = await adminAuth(req, env);
+  if (admin === 'ok') return { e };
+  if (admin === 'locked') return { res: fail(429, '嘗試太多次，請一小時後再試', 'locked') };
+  if (admin === 'bad') return { res: fail(403, '管理員密碼錯誤', 'admin') };
+  const eKey = `pin:${id}`;
+  const ipKey = `pinip:${clientIp(req)}`;
+  if ((await lockedUntil(env, eKey, LIMITS.pinPerEntry)) || (await lockedUntil(env, ipKey, LIMITS.pinPerIp))) {
+    return { res: fail(429, '嘗試太多次，請一小時後再試', 'locked') };
+  }
+  if (!(await checkPin(e.pin, pin))) {
+    await env.DB.batch([bumpStmt(env, eKey, HOUR), bumpStmt(env, ipKey, HOUR)]);
+    return { res: fail(403, 'PIN 錯誤', 'pin') };
+  }
+  await clear(env, eKey);
   return { e };
 }
 
 async function updateEntry(req, env, id) {
-  const b = await req.json().catch(() => null);
-  if (!b) return fail(400, '格式錯誤');
+  const b = await readJson(req, LIMITS.bodyBytes);
+  if (!b) return fail(400, '格式錯誤', 'bad_request');
   const { e, res } = await loadEntryAuthed(req, env, id, b.pin);
   if (res) return res;
   if (b.verifyOnly) return json({ ok: true });
   const v = await validatePicks(env, e.stage, b.picks);
-  if (v.error) return fail(400, v.error);
+  if (v.error) return fail(400, v.error, v.code);
   const name = cleanName(b.name) || e.name;
   try {
     await env.DB.prepare('UPDATE entries SET picks = ?, name = ?, updated_at = ? WHERE id = ?')
       .bind(JSON.stringify(v.picks), name, new Date().toISOString(), id).run();
   } catch (err) {
-    if (String(err).includes('UNIQUE')) return fail(409, '這個名字在這個階段已經有人用了');
+    if (String(err).includes('UNIQUE')) return fail(409, '這個名字在這個階段已經有人用了', 'name_taken');
     throw err;
   }
   await rebuildState(env);
@@ -303,8 +374,8 @@ async function updateEntry(req, env, id) {
 }
 
 async function deleteEntry(req, env, id) {
-  const b = await req.json().catch(() => ({}));
-  const { res } = await loadEntryAuthed(req, env, id, b && b.pin);
+  const b = (await readJson(req, LIMITS.bodyBytes)) || {};
+  const { res } = await loadEntryAuthed(req, env, id, b.pin);
   if (res) return res;
   await env.DB.prepare('DELETE FROM entries WHERE id = ?').bind(id).run();
   await rebuildState(env);
@@ -312,10 +383,24 @@ async function deleteEntry(req, env, id) {
 }
 
 // ---------- OddsPapi ----------
-// API keys in spending order: billable requests use ODDSPAPI_KEY until it is nearly used up, then ODDSPAPI_KEY_2,
-// ODDSPAPI_KEY_3, … (up to _10). Their monthly quotas are pooled for the daily allowance.
-const apiKeys = (env) =>
+// API keys in spending order: billable requests use one key until it is nearly used up, then the next. Their monthly
+// quotas are pooled for the daily allowance. Order: the Worker secrets ODDSPAPI_KEY, ODDSPAPI_KEY_2, … (up to _10)
+// except the last one, then the keys added on the admin page (table api_keys, oldest first), then the last secret,
+// which is the site owner's own key and is always spent last.
+const secretKeys = (env) =>
   [env.ODDSPAPI_KEY, ...Array.from({ length: 9 }, (_, i) => env[`ODDSPAPI_KEY_${i + 2}`])].filter(Boolean);
+async function apiKeys(env) {
+  const secrets = secretKeys(env);
+  let added = [];
+  try {
+    added = (await env.DB.prepare('SELECT k FROM api_keys WHERE removed_at IS NULL ORDER BY added_at').all()).results
+      .map((r) => r.k).filter((k) => !secrets.includes(k));
+  } catch (e) { console.error('api_keys', e); }
+  return secrets.length ? [...secrets.slice(0, -1), ...added, secrets[secrets.length - 1]] : added;
+}
+const keyTag = (k) => k.slice(0, 8); // meta.keys is keyed by this
+const keyShown = (k) => `${k.slice(0, 4)}…${k.slice(-4)}`; // never send a whole key to the admin page
+const KEY_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // Requests left unspent on each key as a safety margin.
 const KEY_MARGIN = 2;
 
@@ -457,7 +542,7 @@ async function sync(env, { force = false } = {}) {
   if (checkAccount) meta.accountAt = iso(now);
   const prevKeys = meta.keys || {};
   meta.keys = {};
-  const keys = apiKeys(env);
+  const keys = await apiKeys(env);
   const quotas = [];
   for (const [i, key] of keys.entries()) {
     const tag = key.slice(0, 8);
@@ -675,16 +760,18 @@ async function sync(env, { force = false } = {}) {
 // ---------- team logos (128px PNG, URL carries a version so it can be cached forever) ----------
 async function serveLogo(env, key) {
   const r = await env.DB.prepare('SELECT data FROM logos WHERE k = ?').bind(key).first();
-  if (!r) return new Response('not found', { status: 404 });
+  if (!r) return new Response('not found', { status: 404, headers: SECURITY_HEADERS });
   const bin = Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0));
   return new Response(bin, {
-    headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' },
+    headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=31536000, immutable', ...SECURITY_HEADERS },
   });
 }
 
 // ---------- admin ----------
 async function adminRoute(req, env, path) {
-  if (!isAdmin(req, env)) return fail(403, '管理員密碼錯誤');
+  const auth = await adminAuth(req, env);
+  if (auth === 'locked') return fail(429, '密碼錯太多次，請一小時後再試', 'locked');
+  if (auth !== 'ok') return fail(403, '管理員密碼錯誤', 'admin');
   if (path === '/api/admin/check') return json({ ok: true });
   if (path === '/api/admin/meta') return json(await kvGet(env, 'meta', {}));
   if (path === '/api/admin/sync' && req.method === 'POST') return json(await sync(env, { force: true }));
@@ -705,8 +792,42 @@ async function adminRoute(req, env, path) {
     if (out.some((r) => r.updated || r.resolved || r.seeded)) await rebuildState(env);
     return json({ results: out });
   }
+  if (path === '/api/admin/keys' && req.method === 'GET') {
+    const meta = await kvGet(env, 'meta', {});
+    const secrets = new Set(secretKeys(env));
+    const removed = (await env.DB.prepare('SELECT k, removed_at FROM api_keys WHERE removed_at IS NOT NULL ORDER BY added_at').all()).results;
+    const q = (k) => (meta.keys && meta.keys[keyTag(k)]) || {};
+    return json({
+      keys: (await apiKeys(env)).map((k) => ({ id: keyTag(k), shown: keyShown(k), src: secrets.has(k) ? 'secret' : 'admin', used: q(k).used, limit: q(k).limit })),
+      removed: removed.map((r) => ({ id: keyTag(r.k), shown: keyShown(r.k), at: r.removed_at })),
+    });
+  }
+  if (path === '/api/admin/keys' && req.method === 'POST') {
+    // {add: key} checks the key with OddsPapi's free /account call first; {remove: id} / {restore: id} only switch
+    // an admin-added key off or on again, so a key is never lost (the Worker secrets are changed with wrangler).
+    const b = await readJson(req);
+    if (!b) return fail(400, '格式錯誤');
+    if (typeof b.add === 'string') {
+      const k = b.add.trim().toLowerCase();
+      if (!KEY_RE.test(k)) return fail(400, '金鑰格式不對，應該像 xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx');
+      if ((await apiKeys(env)).includes(k)) return fail(409, '這把金鑰已經在使用中');
+      const acct = await api(k, '/account', {});
+      const subs = acct.status === 200 && acct.json ? acct.json.subscriptions || [] : [];
+      const sub = subs.find((x) => x.is_active) || subs[0];
+      if (!sub) return fail(400, `OddsPapi 不接受這把金鑰（HTTP ${acct.status || '連線失敗'}）`);
+      await env.DB.prepare('INSERT INTO api_keys (k, added_at) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET removed_at = NULL')
+        .bind(k, iso(Date.now())).run();
+      return json({ ok: true, shown: keyShown(k), used: sub.request_count, limit: sub.request_limit });
+    }
+    const id = typeof b.remove === 'string' ? b.remove : typeof b.restore === 'string' ? b.restore : '';
+    if (!/^[0-9a-f]{8}$/.test(id)) return fail(400, '格式錯誤');
+    const r = await env.DB.prepare(`UPDATE api_keys SET removed_at = ? WHERE substr(k, 1, 8) = ? AND removed_at IS ${b.remove ? 'NULL' : 'NOT NULL'}`)
+      .bind(b.remove ? iso(Date.now()) : null, id).run();
+    if (!r.meta.changes) return fail(404, '找不到這把金鑰（Worker secret 的金鑰要用 wrangler 改）');
+    return json({ ok: true });
+  }
   if (path === '/api/admin/result' && req.method === 'POST') {
-    const b = await req.json().catch(() => null);
+    const b = await readJson(req);
     if (!b || typeof b.id !== 'string') return fail(400, '格式錯誤');
     if (b.winner === 1 || b.winner === 2) {
       await env.DB.prepare(`UPDATE fixtures SET winner = ?, wsrc = 'admin' WHERE id = ?`).bind(b.winner, b.id).run();
@@ -717,7 +838,7 @@ async function adminRoute(req, env, path) {
     return json({ ok: true });
   }
   if (path === '/api/admin/logo' && req.method === 'POST') {
-    const b = await req.json().catch(() => null);
+    const b = await readJson(req, 512 * 1024);
     if (!b || typeof b.key !== 'string' || !/^[a-z0-9]{1,40}$/.test(b.key)) return fail(400, '隊伍代號格式錯誤');
     if (b.png == null) {
       await env.DB.prepare('DELETE FROM logos WHERE k = ?').bind(b.key).run();
@@ -730,18 +851,19 @@ async function adminRoute(req, env, path) {
     return json({ ok: true });
   }
   if (path === '/api/admin/overrides' && req.method === 'POST') {
-    const b = await req.json().catch(() => null);
+    const b = await readJson(req);
     if (!b || typeof b !== 'object') return fail(400, '格式錯誤');
     const cur = await kvGet(env, 'overrides', {});
     if (b.seeds && typeof b.seeds === 'object') {
       cur.seeds = cur.seeds || {};
       for (const [k, v] of Object.entries(b.seeds)) {
-        if (Array.isArray(v) && v.length) cur.seeds[k] = v.map(String).slice(0, 16);
+        if (!STAGES.some((x) => x.id === k)) continue;
+        if (Array.isArray(v) && v.length) cur.seeds[k] = v.map((t) => String(t).slice(0, 40)).slice(0, 16);
         else delete cur.seeds[k];
       }
     }
     if ('bracket' in b) {
-      if (Array.isArray(b.bracket) && b.bracket.length === 4) cur.bracket = b.bracket.map(String);
+      if (Array.isArray(b.bracket) && b.bracket.length === 4) cur.bracket = b.bracket.map((t) => String(t).slice(0, 80));
       else delete cur.bracket;
     }
     await kvSet(env, 'overrides', cur);
@@ -751,28 +873,39 @@ async function adminRoute(req, env, path) {
   return fail(404, 'not found');
 }
 
+// Static files never reach this code (they are served before the Worker runs, with public/_headers).
+async function route(req, env, url) {
+  const path = url.pathname;
+  const write = req.method !== 'GET' && req.method !== 'HEAD';
+  if (path.startsWith('/api/')) {
+    const ip = clientIp(req);
+    if (!(await burstOk(write ? env.WRITE_LIMIT : env.READ_LIMIT, ip))) return fail(429, '請求太頻繁，請稍後再試', 'slow_down');
+    if (write && crossSite(req, url)) return fail(403, '不接受跨站請求', 'cross_site');
+  }
+  if (path === '/api/state' && req.method === 'GET') return getState(env, req, url.searchParams.get('v'));
+  if (path === '/api/history' && req.method === 'GET') return getHistory(env);
+  if (path === '/api/entries' && req.method === 'POST') return createEntry(req, env);
+  const m = path.match(/^\/api\/entries\/([0-9a-f-]{36})$/);
+  if (m && req.method === 'PUT') return updateEntry(req, env, m[1]);
+  if (m && req.method === 'DELETE') return deleteEntry(req, env, m[1]);
+  if (path.startsWith('/api/admin/')) return adminRoute(req, env, path);
+  const lm = path.match(/^\/logos\/([a-z0-9]{1,40})\.png$/);
+  if (lm && req.method === 'GET') return serveLogo(env, lm[1]);
+  if (path.startsWith('/api/')) return fail(404, 'not found', 'not_found');
+  return env.ASSETS.fetch(req);
+}
+
 export default {
   async fetch(req, env) {
-    const url = new URL(req.url);
-    const path = url.pathname;
     try {
-      if (path === '/api/state' && req.method === 'GET') return await getState(env, url.searchParams.get('v'));
-      if (path === '/api/history' && req.method === 'GET') return await getHistory(env);
-      if (path === '/api/entries' && req.method === 'POST') return await createEntry(req, env);
-      const m = path.match(/^\/api\/entries\/([0-9a-f-]{36})$/);
-      if (m && req.method === 'PUT') return await updateEntry(req, env, m[1]);
-      if (m && req.method === 'DELETE') return await deleteEntry(req, env, m[1]);
-      if (path.startsWith('/api/admin/')) return await adminRoute(req, env, path);
-      const lm = path.match(/^\/logos\/([a-z0-9]{1,40})\.png$/);
-      if (lm && req.method === 'GET') return await serveLogo(env, lm[1]);
-      if (path.startsWith('/api/')) return fail(404, 'not found');
-      return env.ASSETS.fetch(req);
+      return await route(req, env, new URL(req.url));
     } catch (e) {
       console.error(e);
-      return fail(500, '伺服器錯誤');
+      return fail(500, '伺服器錯誤', 'server');
     }
   },
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(sync(env).catch((e) => console.error('sync failed', e)));
+    ctx.waitUntil(sweep(env).catch(() => {}));
   },
 };

@@ -1,12 +1,14 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-fixed-lang>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>作業網站管理</title>
 <meta name="robots" content="noindex">
+<meta name="theme-color" content="#17110e">
 <link rel="icon" type="image/png" href="favicon-64.png">
 <link rel="stylesheet" href="style.css">
+<script src="i18n.js"></script>
 </head>
 <body>
 <header class="top">
@@ -30,6 +32,12 @@
       <div class="card-head"><h2>資料同步</h2><div class="card-actions"><button class="btn" id="lpBtn">從 Liquipedia 更新</button><button class="btn" id="syncBtn">立即同步（會用 API 額度）</button></div></div>
       <div id="syncInfo" class="muted"></div>
       <div class="log" id="log" style="margin-top:10px"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>OddsPapi 金鑰</h2></div>
+      <p class="muted" style="margin-top:0">由上往下使用，一把快用完才換下一把。這裡新增的金鑰排在其他金鑰後面、最後一把 Worker secret（你自己的金鑰）前面。新增前會先向 OddsPapi 確認金鑰有效（查詢不花額度）。停用的金鑰隨時可以恢復。</p>
+      <div id="keys"></div>
+      <form class="row" id="keyForm" style="margin-top:10px"><input id="keyInput" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off" spellcheck="false" style="flex:1;min-width:0"><button class="btn primary">新增金鑰</button></form>
     </section>
     <section class="card">
       <div class="card-head"><h2>比賽結果</h2><label class="muted"><input type="checkbox" id="onlyOpen" checked> 只顯示沒有勝方的已開賽比賽</label></div>

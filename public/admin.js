@@ -33,6 +33,7 @@
     const [s, meta] = await Promise.all([fetch('/api/state', { cache: 'no-store' }).then((r) => r.json()), call('/api/admin/meta')]);
     state = s.state;
     renderSync(meta);
+    loadKeys();
     renderFixtures();
     renderSeeds();
     renderBracket();
@@ -50,6 +51,36 @@
       上次排程：${fmt(meta.lastRun)}　賽程：${fmt(meta.lastFixtures)}　賠率：${fmt(meta.lastOdds)}`;
     $('#log').textContent = (meta.log || []).map((l) => `${fmt(l.t)}  ${l.ep.padEnd(9)} ${String(l.st).padEnd(4)} ${l.note || ''}`).join('\n') || '還沒有紀錄';
   }
+
+  // OddsPapi keys in spending order (only their first and last 4 characters ever reach this page)
+  async function loadKeys() {
+    try {
+      const k = await call('/api/admin/keys');
+      const used = (x) => (x.limit != null ? ` · 已用 ${x.used}/${x.limit}` : ' · 額度下次排程時查詢');
+      const on = (x, i) => `<div class="fx"><span class="when">第 ${i + 1} 把</span><span class="teams"><code>${esc(x.shown)}</code> <small class="muted">${x.src === 'secret' ? 'Worker secret' : '管理頁新增'}${used(x)}</small></span>${x.src === 'admin' ? `<button class="btn danger" data-keyoff="${esc(x.id)}" data-shown="${esc(x.shown)}">停用</button>` : ''}</div>`;
+      const off = (x) => `<div class="fx"><span class="when">已停用</span><span class="teams"><code>${esc(x.shown)}</code> <small class="muted">${fmt(x.at)} 停用</small></span><button class="btn" data-keyon="${esc(x.id)}">恢復</button></div>`;
+      $('#keys').innerHTML = k.keys.map(on).join('') + k.removed.map(off).join('');
+    } catch (e) {
+      $('#keys').textContent = e.message;
+    }
+  }
+  $('#keyForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const key = $('#keyInput').value.trim();
+    if (!key) return;
+    const b = $('#keyForm button');
+    b.disabled = true;
+    try {
+      const r = await call('/api/admin/keys', 'POST', { add: key });
+      $('#keyInput').value = '';
+      toast(`已新增 ${r.shown}（本月已用 ${r.used}/${r.limit}）`);
+      await loadKeys();
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      b.disabled = false;
+    }
+  });
 
   function renderFixtures() {
     const only = $('#onlyOpen').checked;
@@ -244,6 +275,13 @@
     const r = ev.target.closest('[data-res]');
     if (r) {
       try { await call('/api/admin/result', 'POST', { id: r.dataset.res, winner: Number(r.dataset.w) || null }); toast('已更新'); await load(); } catch (e) { toast(e.message, true); }
+      return;
+    }
+    const ko = ev.target.closest('[data-keyoff],[data-keyon]');
+    if (ko) {
+      const off = ko.dataset.keyoff;
+      if (off && !window.confirm(`停用金鑰 ${ko.dataset.shown}？之後可以在這裡恢復。`)) return;
+      try { await call('/api/admin/keys', 'POST', off ? { remove: off } : { restore: ko.dataset.keyon }); toast(off ? '已停用' : '已恢復'); await loadKeys(); } catch (e) { toast(e.message, true); }
       return;
     }
     const ld = ev.target.closest('[data-logodel]');

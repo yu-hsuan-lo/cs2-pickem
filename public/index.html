@@ -3,12 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>CS2 作業通過機率</title>
-<meta name="description" content="CS2 Major Pick'Em 作業通過機率排行，依博彩公司賠率即時模擬。">
+<title data-i18n="CS2 作業通過機率">CS2 作業通過機率</title>
+<meta name="description" content="CS2 Major Pick'Em 作業通過機率排行，依博彩公司賠率即時模擬。Live odds for your CS2 Major Pick'Em, simulated from bookmaker prices.">
 <meta name="theme-color" content="#17110e">
+<link rel="canonical" href="https://cs2.majorpickem.workers.dev/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CS2 Pick'Em Odds">
+<meta property="og:url" content="https://cs2.majorpickem.workers.dev/">
+<meta property="og:title" content="CS2 作業通過機率 · Pick'Em Odds">
+<meta property="og:description" content="Major Pick'Em 作業過關機率即時排行。Live odds that your Major Pick'Em passes, simulated from bookmaker prices.">
+<meta property="og:image" content="https://cs2.majorpickem.workers.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="CS2 Pick'Em Odds">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" href="favicon-64.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
+<script src="i18n.js"></script>
 </head>
 <body class="game">
 <header class="top">
@@ -16,15 +28,20 @@
     <div class="brand">
       <img class="logo" src="coin-128.webp" alt="" width="40" height="40">
       <div>
-        <h1>賽事競猜挑戰</h1>
-        <p class="sub" id="eventName">Major Pick'Em · 作業通過機率</p>
+        <h1 data-i18n="賽事競猜挑戰">賽事競猜挑戰</h1>
+        <p class="sub" id="eventName">Major Pick'Em</p>
       </div>
     </div>
     <nav class="stabs" id="tabs" role="tablist"></nav>
-    <button class="icon-btn" id="refresh" title="重新整理" aria-label="重新整理">
+    <button class="icon-btn" id="refresh" type="button" title="重新整理" aria-label="重新整理" data-i18n-title="重新整理" data-i18n-aria="重新整理">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
-    <div class="sync" id="sync" aria-live="polite">載入中…</div>
+    <button class="icon-btn txt" id="langBtn" type="button">EN</button>
+    <button class="icon-btn" id="themeBtn" type="button" title="切換淺色／深色" aria-label="切換淺色／深色" data-i18n-title="切換淺色／深色" data-i18n-aria="切換淺色／深色">
+      <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>
+      <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    </button>
+    <div class="sync" id="sync" aria-live="polite" data-i18n="載入中…">載入中…</div>
   </div>
 </header>
 
@@ -35,11 +52,11 @@
     <div class="notice" id="notice"></div>
     <div class="bracket-scroll" id="bracketScroll"><div id="bracket"></div></div>
     <div class="bracket-foot" id="actualToggle" hidden>
-      <label class="gcheck"><input type="checkbox" id="showActual"><span class="box" aria-hidden="true"></span>顯示實際結果</label>
+      <label class="gcheck"><input type="checkbox" id="showActual"><span class="box" aria-hidden="true"></span><span data-i18n="顯示實際結果">顯示實際結果</span></label>
     </div>
-    <p class="swipe-hint">← 左右滑動看完整對戰表 →</p>
+    <p class="swipe-hint" data-i18n="← 左右滑動看完整對戰表 →">← 左右滑動看完整對戰表 →</p>
     <details class="fold" id="teamsFold">
-      <summary>隊伍機率表</summary>
+      <summary data-i18n="隊伍機率表">隊伍機率表</summary>
       <div class="table-scroll" id="teams"></div>
     </details>
   </section>
@@ -48,11 +65,12 @@
 </main>
 
 <footer class="foot">
-  <span>資料來源：OddsPapi、Liquipedia</span>
-  <a href="admin.html">管理</a>
+  <span data-i18n="資料來源：OddsPapi、Liquipedia">資料來源：OddsPapi、Liquipedia</span>
+  <a href="admin.html" data-i18n="管理">管理</a>
 </footer>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div id="tsHost"></div>
 <script src="app.js"></script>
 </body>
 </html>

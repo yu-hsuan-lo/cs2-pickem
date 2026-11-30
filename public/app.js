@@ -3,6 +3,8 @@
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const _t = (zh, vars) => I18N.t(zh, vars); // public/i18n.js
+  const recText = (r) => `${r[0]}${I18N.lang === 'en' ? '-' : ':'}${r[1]}`; // a Swiss record: 1:2 in Chinese, 1-2 in English
   const pct = (p, d = 1) => (p == null ? '—' : `${(p * 100).toFixed(d)}%`);
   const N_SIMS = 10000; // quick pass (also used for drag-and-drop evaluation)
   const N_DEEP = 1000000; // background pass that replaces the quick numbers when done
@@ -115,20 +117,20 @@
   function ago(iso) {
     if (!iso) return '—';
     const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
-    if (s < 60) return '剛剛';
-    if (s < 3600) return `${Math.floor(s / 60)} 分鐘前`;
-    if (s < 86400) return `${Math.floor(s / 3600)} 小時前`;
-    return `${Math.floor(s / 86400)} 天前`;
+    if (s < 60) return _t('剛剛');
+    if (s < 3600) return _t('{n} 分鐘前', { n: Math.floor(s / 60) });
+    if (s < 86400) return _t('{n} 小時前', { n: Math.floor(s / 3600) });
+    return _t('{n} 天前', { n: Math.floor(s / 86400) });
   }
-  const fmtTime = (iso) => new Date(iso).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  const fmtTime = (iso) => new Date(iso).toLocaleString(I18N.locale, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
   function fmtShort(iso) {
     const d = new Date(iso);
-    const t = d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
+    const t = d.toLocaleTimeString(I18N.locale, { hour: '2-digit', minute: '2-digit', hour12: false });
     return d.toDateString() === new Date().toDateString() ? t : `${d.getMonth() + 1}/${d.getDate()} ${t}`;
   }
   function fmtTiny(iso) { // fits the narrow middle of a bracket cell
     const d = new Date(iso);
-    if (d.toDateString() === new Date().toDateString()) return d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
+    if (d.toDateString() === new Date().toDateString()) return d.toLocaleTimeString(I18N.locale, { hour: '2-digit', minute: '2-digit', hour12: false });
     return `${d.getMonth() + 1}/${d.getDate()}`;
   }
   function toast(msg, isErr) {
@@ -244,10 +246,10 @@
   }
   function stageStatus(id) {
     const r = stageRes(id);
-    if (!r || !r.ready) return { label: '未公布', cls: '' };
-    if (r.done) return { label: '已結束', cls: 'done' };
-    if (r.firstStart && Date.parse(r.firstStart) > Date.now()) return { label: '可填寫', cls: 'live' };
-    return { label: '進行中', cls: 'live' };
+    if (!r || !r.ready) return { label: _t('未公布'), cls: '' };
+    if (r.done) return { label: _t('已結束'), cls: 'done' };
+    if (r.firstStart && Date.parse(r.firstStart) > Date.now()) return { label: _t('可填寫'), cls: 'live' };
+    return { label: _t('進行中'), cls: 'live' };
   }
 
   // Swiss drafts are fixed-length slot arrays (null = empty circle) so a team can sit in a specific circle.
@@ -299,6 +301,11 @@
       const j = await r.json();
       app.sync = j.sync;
       app.error = null;
+      if (j.cfg) { // cfg.build changes when a new front end is deployed; cfg.ts is the Turnstile site key
+        app.cfg = j.cfg;
+        if (!app.build) app.build = j.cfg.build;
+        else if (j.cfg.build && j.cfg.build !== app.build) showUpdate();
+      }
       if (!j.same && j.state) {
         app.state = j.state;
         app.v = j.state.v;
@@ -307,7 +314,7 @@
       }
     } catch (e) {
       console.error(e);
-      app.error = '連線失敗，稍後自動重試';
+      app.error = _t('連線失敗，稍後自動重試');
     }
     renderSync();
   }
@@ -320,7 +327,7 @@
     renderSync();
     const m = await ask({ type: 'run', state, N: N_SIMS });
     app.simBusy = false;
-    if (m.type === 'error') { console.error(m.error); app.error = '模擬失敗'; return; }
+    if (m.type === 'error') { console.error(m.error); app.error = _t('模擬失敗'); return; }
     if (v !== app.v) return; // a newer state arrived meanwhile; its own run will render
     app.res = m.result;
     if (!app.tab || !stageCfg(app.tab)) app.tab = defaultTab();
@@ -370,12 +377,12 @@
     const s = app.sync || {};
     const cls = app.error ? 'err' : app.simBusy ? 'busy' : '';
     const parts = [];
-    if (app.error) parts.push(esc(app.error));
-    else if (app.simBusy) parts.push('模擬中…');
-    else parts.push(`資料檢查 ${ago(s.lastRun)}`);
-    if (s.lastOdds) parts.push(`賠率 ${ago(s.lastOdds)}`);
+    if (app.error) parts.push(esc(_t(app.error)));
+    else if (app.simBusy) parts.push(_t('模擬中…'));
+    else parts.push(_t('資料檢查 {t}', { t: ago(s.lastRun) }));
+    if (s.lastOdds) parts.push(_t('賠率 {t}', { t: ago(s.lastOdds) }));
     if (s.quota) parts.push(`API ${s.quota.used}/${s.quota.limit}`);
-    if (app.res) parts.push(`模擬 ${app.res.N.toLocaleString()} 次${app.deep === 'running' ? '（精算 1,000,000 次中…）' : ''}`);
+    if (app.res) parts.push(`${_t('模擬 {n} 次', { n: app.res.N.toLocaleString() })}${app.deep === 'running' ? _t('（精算 1,000,000 次中…）') : ''}`);
     $('#sync').innerHTML = `<span class="dot ${cls}"></span>${parts.join(' · ')}`;
   }
 
@@ -391,10 +398,10 @@
   }
 
   function renderTabs() {
-    $('#eventName').textContent = `${app.state.event.name} · 作業通過機率`;
+    $('#eventName').textContent = `${app.state.event.name} · ${_t('作業通過機率')}`;
     $('#tabs').innerHTML = app.state.stages.map((s) => {
       const stt = stageStatus(s.id);
-      return `<button class="stab ${stt.cls}" role="tab" aria-selected="${s.id === app.tab}" data-tab="${esc(s.id)}" title="${stt.label}"><i></i>${esc(s.name)}</button>`;
+      return `<button class="stab ${stt.cls}" role="tab" aria-selected="${s.id === app.tab}" data-tab="${esc(s.id)}" title="${stt.label}"><i></i>${esc(_t(s.name))}</button>`;
     }).join('');
   }
 
@@ -404,17 +411,17 @@
     const cfg = stageCfg(app.tab);
     const parts = [];
     if (!st || !st.ready) {
-      parts.push('這個階段的對戰還沒公布，公布後就能填作業。');
+      parts.push(_t('這個階段的對戰還沒公布，公布後就能填作業。'));
     } else {
-      if (st.done) parts.push('這個階段已經結束。');
-      else if (st.firstStart && Date.parse(st.firstStart) <= Date.now()) parts.push(`<span class="lock">${LOCK_SVG}遊戲內作業已鎖定</span><span>這裡仍可補登你在遊戲裡填的作業</span>`);
-      else if (st.firstStart) parts.push(`開賽前填好作業 · 第一場 ${esc(fmtTime(st.firstStart))}`);
+      if (st.done) parts.push(_t('這個階段已經結束。'));
+      else if (st.firstStart && Date.parse(st.firstStart) <= Date.now()) parts.push(`<span class="lock">${LOCK_SVG}${_t('遊戲內作業已鎖定')}</span><span>${_t('這裡仍可補登你在遊戲裡填的作業')}</span>`);
+      else if (st.firstStart) parts.push(_t('開賽前填好作業 · 第一場 {t}', { t: esc(fmtTime(st.firstStart)) }));
       if (cfg.type === 'swiss' && !st.done && st.matches.length) {
         const maxR = Math.max(...st.matches.map((m) => m.round));
         const live = st.matches.filter((m) => !m.winner && Date.parse(m.start) <= Date.now()).length;
-        parts.push(`第 ${maxR} 輪${live ? ` · ${live} 場進行中` : ''}`);
+        parts.push(`${_t('第 {n} 輪', { n: maxR })}${live ? ` · ${_t('{n} 場進行中', { n: live })}` : ''}`);
       }
-      if (app.mode === 'edit') parts.push(cfg.type === 'swiss' ? '拖動隊伍到 3:0／晉級／0:3 的圓圈（手機長按隊伍拖動，或先點隊伍再點圓圈）' : '點對戰表裡的隊伍選勝方');
+      if (app.mode === 'edit') parts.push(cfg.type === 'swiss' ? _t('拖動隊伍到 3:0／晉級／0:3 的圓圈（手機長按隊伍拖動，或先點隊伍再點圓圈）') : _t('點對戰表裡的隊伍選勝方'));
     }
     $('#notice').innerHTML = parts.join('<span class="muted">·</span>');
   }
@@ -455,14 +462,14 @@
   function whatIfDelta(d, v, n) {
     const noise = 2 * Math.sqrt((2 * v * (1 - v)) / (n || 10000));
     if (Math.abs(d) < 0.0005) return '<span class="td">±0</span>';
-    if (Math.abs(d) < noise) return `<span class="td" title="差距在模擬誤差內，方向不可靠">±${Math.abs(d * 100).toFixed(1)}</span>`;
+    if (Math.abs(d) < noise) return `<span class="td" title="${_t('差距在模擬誤差內，方向不可靠')}">±${Math.abs(d * 100).toFixed(1)}</span>`;
     return `<span class="td ${d > 0 ? 'up' : 'down'}">${deltaText(d)}</span>`;
   }
   function whatIfRows(x, m) {
-    const row = (team, p, v) => `<div class="wi-r"><span class="wi-t">${esc(team)} 贏<small>勝率 ${pct(p, 0)}</small></span><b>${pct(v, 1)}</b>${whatIfDelta(v - x.cur, v, x.w.n)}</div>`;
+    const row = (team, p, v) => `<div class="wi-r"><span class="wi-t">${_t('{team} 贏', { team: esc(team) })}<small>${_t('勝率 {p}', { p: pct(p, 0) })}</small></span><b>${pct(v, 1)}</b>${whatIfDelta(v - x.cur, v, x.w.n)}</div>`;
     return row(x.w.a, x.w.p, x.pass[0]) + row(x.w.b, 1 - x.w.p, x.pass[1]) + (m && m.live ? `<p class="wi-live">${esc(liveLine(m))}</p>` : '');
   }
-  const passWord = (cfg) => (cfg.type === 'swiss' ? '通過機率' : '三關全過機率');
+  const passWord = (cfg) => (cfg.type === 'swiss' ? _t('通過機率') : _t('三關全過機率'));
   // left panel: every match in progress, for the viewed entry
   function whatIfHtml() {
     const st = stageRes(app.tab);
@@ -473,7 +480,7 @@
       return `<div class="wi"><div class="wi-h">${badge(w.a)}<span>vs</span>${badge(w.b)}</div>${whatIfRows(x, byId.get(w.id))}</div>`;
     }).join('');
     if (!items) return '';
-    return `<div class="panel whatif"><div class="card-head"><h2>進行中的比賽</h2><span class="muted">誰贏的話${passWord(stageCfg(app.tab))}</span></div>${items}</div>`;
+    return `<div class="panel whatif"><div class="card-head"><h2>${_t('進行中的比賽')}</h2><span class="muted">${_t('誰贏的話{w}', { w: passWord(stageCfg(app.tab)) })}</span></div>${items}</div>`;
   }
 
   // Name of the k-th map (1-based) of a match, from Liquipedia, or ''
@@ -482,15 +489,15 @@
   function liveLine(m) {
     const lv = m.live;
     if (!lv) return '';
-    const maps = m.bo > 1 ? `地圖 ${lv.s1}:${lv.s2}` : '';
+    const maps = m.bo > 1 ? _t('地圖 {s}', { s: `${lv.s1}:${lv.s2}` }) : '';
     const k = lv.s1 + lv.s2 + 1, name = mapName(m, k);
-    const rounds = lv.r1 + lv.r2 > 0 ? `${m.bo > 1 ? `第 ${k} 張 ` : ''}${name ? `${name} ` : ''}${lv.r1}:${lv.r2}` : '';
-    return `即時比分${lv.at ? `（${ago(lv.at)}）` : ''}：${[maps, rounds].filter(Boolean).join('，') || '0:0'}`;
+    const rounds = lv.r1 + lv.r2 > 0 ? `${m.bo > 1 ? _t('第 {k} 張 ', { k }) : ''}${name ? `${name} ` : ''}${lv.r1}:${lv.r2}` : '';
+    return `${_t('即時比分')}${lv.at ? _t('（{t}）', { t: ago(lv.at) }) : ''}${_t('：')}${[maps, rounds].filter(Boolean).join(_t('，')) || '0:0'}`;
   }
   function liveTitle(m) {
     if (!m.live) return '';
-    const pre = m.pPre != null ? `（賽前 ${Math.round(m.pPre * 100)}% : ${Math.round((1 - m.pPre) * 100)}%）` : '';
-    return `\n${liveLine(m)}\n依比分修正 ${Math.round(m.p * 100)}% : ${Math.round((1 - m.p) * 100)}%${pre}`;
+    const pre = m.pPre != null ? _t('（賽前 {a}% : {b}%）', { a: Math.round(m.pPre * 100), b: Math.round((1 - m.pPre) * 100) }) : '';
+    return `\n${liveLine(m)}\n${_t('依比分修正 {a}% : {b}%', { a: Math.round(m.p * 100), b: Math.round((1 - m.p) * 100) })}${pre}`;
   }
   function matchHtml(m) {
     if (!m) return `<div class="mt empty">${badge(null)}<span class="ms">vs</span>${badge(null)}</div>`;
@@ -500,23 +507,23 @@
     let mid;
     if (done) {
       const sc = String(m.detail || m.score || '').split(':');
-      mid = sc.length === 2 ? `<b class="${aw ? 'w' : ''}">${esc(sc[0])}</b>:<b class="${bw ? 'w' : ''}">${esc(sc[1])}</b>` : (aw ? '勝' : '負');
+      mid = sc.length === 2 ? `<b class="${aw ? 'w' : ''}">${esc(sc[0])}</b>:<b class="${bw ? 'w' : ''}">${esc(sc[1])}</b>` : (aw ? _t('勝') : _t('負'));
       // a best-of-one shows its map's name where longer series show BO3 / BO5
       const tag = m.bo === 1 && mapName(m, 1) ? esc(mapName(m, 1)) : `BO${m.bo}`;
-      mid += m.src === 'inferred' ? '<i class="src">推斷</i>' : m.src === 'admin' ? '<i class="src">手動</i>' : `<small>${tag}${hasMaps(m) ? '<i class="more">▾</i>' : ''}</small>`;
+      mid += m.src === 'inferred' ? `<i class="src">${_t('推斷')}</i>` : m.src === 'admin' ? `<i class="src">${_t('手動')}</i>` : `<small>${tag}${hasMaps(m) ? '<i class="more">▾</i>' : ''}</small>`;
     } else {
       const started = Date.parse(m.start) <= Date.now();
       const lv = m.live;
       const sub = lv
         ? (m.bo > 1 ? `${lv.s1}:${lv.s2}${lv.r1 + lv.r2 > 0 ? `<i>${lv.r1}:${lv.r2}</i>` : ''}` : `${lv.r1}:${lv.r2}`)
-        : started ? '進行中' : esc(fmtTiny(m.start));
+        : started ? _t('進行中') : esc(fmtTiny(m.start));
       mid = `<span class="pr">${Math.round(m.p * 100)}<em>:</em>${Math.round((1 - m.p) * 100)}</span><small class="${started || lv ? 'live' : ''}">${sub}</small>`;
     }
-    const srcName = { closing: '收盤賠率', latest: '最新賠率', model: '模型估計' }[m.pSrc] || '';
+    const srcName = _t({ closing: _t('收盤賠率'), latest: _t('最新賠率'), model: _t('模型估計') }[m.pSrc] || '');
     const odds = m.o1 ? `\n${m.oddsBook || ''} ${m.o1} / ${m.o2}` : '';
     const head = m.pSrc === 'live' ? liveTitle(m).slice(1) : `${srcName} ${Math.round(m.p * 100)}% : ${Math.round((1 - m.p) * 100)}%`;
     const wi = whatIfAttr(m);
-    const title = `${m.a} vs ${m.b} · BO${m.bo}\n${head}${odds}\n${fmtTime(m.start)}${hasMaps(m) ? '\n點一下看每張地圖比分' : wi ? '\n點一下看誰贏的話通過機率怎麼變' : ''}`;
+    const title = `${m.a} vs ${m.b} · BO${m.bo}\n${head}${odds}\n${fmtTime(m.start)}${hasMaps(m) ? `\n${_t('點一下看每張地圖比分')}` : wi ? `\n${_t('點一下看誰贏的話通過機率怎麼變')}` : ''}`;
     return `<div class="mt${hasMaps(m) || wi ? ' has-maps' : ''}" title="${esc(title)}"${mapsAttr(m)}${wi}><span class="s ${done ? (aw ? 'win' : 'lose') : ''}">${badge(m.a)}</span><span class="ms">${mid}</span><span class="s ${done ? (bw ? 'win' : 'lose') : ''}">${badge(m.b)}</span></div>`;
   }
 
@@ -534,13 +541,13 @@
       const mark = state === 'hit' ? '<i class="mark ok">✓</i>' : state === 'miss' ? '<i class="mark bad">✕</i>' : '';
       const ti = teamIdx(name);
       const drag = editing ? ` draggable="true" data-drag="${ti}" data-unpick="${ti}"` : '';
-      const tip = `${name}${inf && state === 'open' ? `｜命中機率 ${pct(inf.p, 1)}` : ''}${editing ? (app.selTeam ? '｜點一下換成選取的隊伍' : '｜拖到其他圓圈可交換，點一下移除') : ''}`;
+      const tip = `${name}${inf && state === 'open' ? _t('｜命中機率 {p}', { p: pct(inf.p, 1) }) : ''}${editing ? (app.selTeam ? _t('｜點一下換成選取的隊伍') : _t('｜拖到其他圓圈可交換，點一下移除')) : ''}`;
       slots += `<div class="slot ${state}${editing ? ' spot' : ''}"${drag}${target} title="${esc(tip)}">${mark}${badge(name, 'big')}<small>${state === 'open' && inf ? pct(inf.p, 0) : ''}</small></div>`;
     }
     const kind = cat === 'l03' ? 'elim' : 'adv';
-    const sub = editing ? `<small>${filled(picks).length}/${n}${app.selTeam ? ' · 點圓圈放入' : ''}</small>` : '';
+    const sub = editing ? `<small>${filled(picks).length}/${n}${app.selTeam ? _t(' · 點圓圈放入') : ''}</small>` : '';
     const drop = editing ? ` data-drop="${cat}"` : '';
-    return `<div class="pbox ${kind}${editing ? ' droppable' : ''}${editing && app.selTeam ? ' target' : ''}"${drop}><div class="pbox-h">${BOX_HEAD[cat]}${sub}</div><div class="slots n${n}">${slots}</div></div>`;
+    return `<div class="pbox ${kind}${editing ? ' droppable' : ''}${editing && app.selTeam ? ' target' : ''}"${drop}><div class="pbox-h">${_t(BOX_HEAD[cat])}${sub}</div><div class="slots n${n}">${slots}</div></div>`;
   }
 
   function outBoxHtml(rec, st) {
@@ -550,7 +557,7 @@
       const t = teams[i];
       slots += t ? `<div class="slot">${badge(t.name, 'big')}<small></small></div>` : '<div class="slot empty"><span class="ring"></span><small></small></div>';
     }
-    return `<div class="pbox elim out"><div class="pbox-h">${rec[0]}:${rec[1]} · 淘汰</div><div class="slots n3">${slots}</div></div>`;
+    return `<div class="pbox elim out"><div class="pbox-h">${recText(rec)} · ${_t('淘汰')}</div><div class="slots n3">${slots}</div></div>`;
   }
 
   // "顯示實際結果": the pick boxes show the teams that actually finished with that record; a pick that matches gets a check.
@@ -566,23 +573,23 @@
       const t = teams[i];
       if (!t) { slots += '<div class="slot empty"><span class="ring"></span><small></small></div>'; continue; }
       const hit = mine.has(t.name);
-      slots += `<div class="slot" title="${esc(`${t.name} ${t.rec[0]}-${t.rec[1]}${hit ? '｜作業猜中' : ''}`)}">${hit ? '<i class="mark ok">✓</i>' : ''}${badge(t.name, 'big')}<small>${cat === 'adv' ? `${t.rec[0]}-${t.rec[1]}` : ''}</small></div>`;
+      slots += `<div class="slot" title="${esc(`${t.name} ${t.rec[0]}-${t.rec[1]}${hit ? _t('｜作業猜中') : ''}`)}">${hit ? '<i class="mark ok">✓</i>' : ''}${badge(t.name, 'big')}<small>${cat === 'adv' ? `${t.rec[0]}-${t.rec[1]}` : ''}</small></div>`;
     }
     const kind = cat === 'l03' ? 'elim' : 'adv';
-    return `<div class="pbox ${kind}"><div class="pbox-h">${BOX_HEAD[cat]}</div><div class="slots n${n}">${slots}</div></div>`;
+    return `<div class="pbox ${kind}"><div class="pbox-h">${_t(BOX_HEAD[cat])}</div><div class="slots n${n}">${slots}</div></div>`;
   }
 
   // A matchup that has not been drawn yet: the most likely pairing from the simulation, with how often it appeared.
   function projTitle(x, alts) {
     const others = (alts || []).filter((y) => y !== x).slice(0, 5).map((y) => `${y.a} vs ${y.b}  ${pct(y.p, 0)}`).join('\n');
-    return `可能對戰：${x.a} vs ${x.b}\n模擬中 ${pct(x.p, 1)} 會出現${others ? `\n\n這組其他可能：\n${others}` : ''}`;
+    return `${_t('可能對戰：{m}', { m: `${x.a} vs ${x.b}` })}\n${_t('模擬中 {p} 會出現', { p: pct(x.p, 1) })}${others ? `\n\n${_t('這組其他可能：')}\n${others}` : ''}`;
   }
   function projHtml(x, alts) {
-    return `<div class="mt proj" title="${esc(projTitle(x, alts))}"><span class="s">${badge(x.a)}</span><span class="ms"><span class="pl">可能</span><small>${pct(x.p, 0)}</small></span><span class="s">${badge(x.b)}</span></div>`;
+    return `<div class="mt proj" title="${esc(projTitle(x, alts))}"><span class="s">${badge(x.a)}</span><span class="ms"><span class="pl">${_t('可能')}</span><small>${pct(x.p, 0)}</small></span><span class="s">${badge(x.b)}</span></div>`;
   }
   function poProjCard(x, alts) {
     const row = (name) => `<div class="pr-row pred">${badge(name)}<span class="pn">${esc(name)}</span><span class="pv"></span></div>`;
-    return `<div class="pcard proj" title="${esc(projTitle(x, alts))}"><div class="meta"><span class="pl">可能對戰</span><span>${pct(x.p, 0)}</span></div>${row(x.a)}${row(x.b)}</div>`;
+    return `<div class="pcard proj" title="${esc(projTitle(x, alts))}"><div class="meta"><span class="pl">${_t('可能對戰')}</span><span>${pct(x.p, 0)}</span></div>${row(x.a)}${row(x.b)}</div>`;
   }
 
   function swissHtml(st, view, editing, showActual) {
@@ -607,7 +614,7 @@
             const pick = alts.find((x) => !used.has(x.a) && !used.has(x.b));
             if (pick) { used.add(pick.a); used.add(pick.b); rows += projHtml(pick, alts); } else rows += matchHtml(null);
           }
-          return `<div class="pool fw"><div class="pool-h">${it.pool[0]}:${it.pool[1]}</div>${rows}</div>`;
+          return `<div class="pool fw"><div class="pool-h">${recText(it.pool)}</div>${rows}</div>`;
         }
         if (it.pick) return showActual ? actualBoxHtml(it.pick, st, view) : pickBoxHtml(it.pick, view, info, editing);
         return outBoxHtml(it.out, st);
@@ -619,7 +626,7 @@
 
   function poCard(x, kind, slot, picked, editing, info, T) {
     const row = (name, pred) => {
-      if (!name) return `<div class="pr-row empty">${badge(null)}<span class="pn">待定</span><span class="pv"></span></div>`;
+      if (!name) return `<div class="pr-row empty">${badge(null)}<span class="pn">${_t('待定')}</span><span class="pv"></span></div>`;
       const m = x.m;
       const won = m && m.winner === name;
       const lost = m && m.winner && m.winner !== name;
@@ -632,16 +639,16 @@
       return `<div class="pr-row${isPick ? ' picked' : ''}${won ? ' win' : ''}${lost ? ' lose' : ''}${pred ? ' pred' : ''}"${data}>${badge(name)}<span class="pn">${esc(name)}</span><span class="pv">${mark}${val}</span></div>`;
     };
     const lv = x.m && !x.m.winner && x.m.live;
-    const when = !x.m || x.m.winner ? '' : lv ? `<span class="live" title="${esc(liveTitle(x.m).slice(1))}">${x.m.bo > 1 ? `地圖 ${lv.s1}:${lv.s2}` : ''}${lv.r1 + lv.r2 > 0 ? ` · ${lv.r1}:${lv.r2}` : ''}</span>` : `<span>${esc(fmtShort(x.m.start))}</span>`;
+    const when = !x.m || x.m.winner ? '' : lv ? `<span class="live" title="${esc(liveTitle(x.m).slice(1))}">${x.m.bo > 1 ? _t('地圖 {s}', { s: `${lv.s1}:${lv.s2}` }) : ''}${lv.r1 + lv.r2 > 0 ? ` · ${lv.r1}:${lv.r2}` : ''}</span>` : `<span>${esc(fmtShort(x.m.start))}</span>`;
     const wi = whatIfAttr(x.m);
-    const more = hasMaps(x.m) ? '<span class="more">每張地圖 ▾</span>' : wi ? '<span class="more">誰贏會怎樣 ▾</span>' : '';
+    const more = hasMaps(x.m) ? `<span class="more">${_t('每張地圖')} ▾</span>` : wi ? `<span class="more">${_t('誰贏會怎樣')} ▾</span>` : '';
     const meta = x.m ? `<div class="meta"><span>BO${x.m.bo}</span>${when}${more}</div>` : '';
     return `<div class="pcard${more ? ' has-maps' : ''}"${mapsAttr(x.m)}${wi}>${meta}${row(x.a, x.predA)}${row(x.b, x.predB)}</div>`;
   }
 
   // mode: 'edit' (draft, clickable), 'picks' (the viewed entry's predicted path), 'actual' (real results only)
   function poHtml(st, view, mode) {
-    if (!st.ready) return '<p class="empty">八強對戰公布後顯示淘汰賽對戰表。</p>';
+    if (!st.ready) return `<p class="empty">${_t('八強對戰公布後顯示淘汰賽對戰表。')}</p>`;
     const editing = mode === 'edit';
     const T = st.teams.map((t) => t.name);
     const info = mode === 'actual' ? {} : pickInfo(view.r);
@@ -675,18 +682,18 @@
       : poCard(x, kind, slot, picked(kind, slot), editing, info, T));
     let champHtml;
     if (champ) {
-      champHtml = `${chMark}${badge(champ, 'huge')}<div class="pn">${esc(champ)}${champPred ? ' <small class="muted">（預測）</small>' : ''}</div>`;
+      champHtml = `${chMark}${badge(champ, 'huge')}<div class="pn">${esc(champ)}${champPred ? ` <small class="muted">${_t('（預測）')}</small>` : ''}</div>`;
     } else if (mode === 'actual' && st.teams.length) {
       const fav = st.teams.slice().sort((a, b) => b.pChamp - a.pChamp)[0];
-      champHtml = `<div class="proj-champ">${badge(fav.name, 'huge')}</div><div class="pn">待定 <small class="muted">· 最可能 ${esc(fav.name)} ${pct(fav.pChamp, 0)}</small></div>`;
+      champHtml = `<div class="proj-champ">${badge(fav.name, 'huge')}</div><div class="pn">${_t('待定')} <small class="muted">· ${_t('最可能 {t} {p}', { t: esc(fav.name), p: pct(fav.pChamp, 0) })}</small></div>`;
     } else {
-      champHtml = '<span class="badge ghost huge"></span><div class="pn">待定</div>';
+      champHtml = `<span class="badge ghost huge"></span><div class="pn">${_t('待定')}</div>`;
     }
     return `<div class="po">
-      <div class="pocol"><h3>八強</h3><div class="pocards">${qf.map((x, i) => poCard(x, 'qf', i, picked('qf', i), editing, info, T)).join('')}</div></div>
-      <div class="pocol"><h3>四強</h3><div class="pocards">${sf.map((x, h) => card(x, 'sf', h, proj.sf && proj.sf[h])).join('')}</div></div>
-      <div class="pocol"><h3>決賽</h3><div class="pocards">${card(fin, 'ch', 0, proj.f)}</div></div>
-      <div class="pocol"><h3>冠軍</h3><div class="pocards"><div class="pbox adv champ">${champHtml}</div></div></div>
+      <div class="pocol"><h3>${_t('八強')}</h3><div class="pocards">${qf.map((x, i) => poCard(x, 'qf', i, picked('qf', i), editing, info, T)).join('')}</div></div>
+      <div class="pocol"><h3>${_t('四強')}</h3><div class="pocards">${sf.map((x, h) => card(x, 'sf', h, proj.sf && proj.sf[h])).join('')}</div></div>
+      <div class="pocol"><h3>${_t('決賽')}</h3><div class="pocards">${card(fin, 'ch', 0, proj.f)}</div></div>
+      <div class="pocol"><h3>${_t('冠軍')}</h3><div class="pocards"><div class="pbox adv champ">${champHtml}</div></div></div>
     </div>`;
   }
 
@@ -718,17 +725,17 @@
       const n = draftCount('swiss', d);
       const cert = certainty(r, 'swiss');
       return `<ul class="challenges">
-        ${li(n === 10 ? 'ok' : 'todo', '填完全部 10 個預測', `${n} / 10`)}
-        ${li(cert || '', '答對 5 個以上就過關', r ? `已中 ${r.hit} · 已錯 ${r.miss} · 期望答對 ${r.exp.toFixed(1)}` : '選完後開始計算', r ? passPct(r.pPass, cert) : '')}
+        ${li(n === 10 ? 'ok' : 'todo', _t('填完全部 10 個預測'), `${n} / 10`)}
+        ${li(cert || '', _t('答對 5 個以上就過關'), r ? _t('已中 {h} · 已錯 {m} · 期望答對 {e}', { h: r.hit, m: r.miss, e: r.exp.toFixed(1) }) : _t('選完後開始計算'), r ? passPct(r.pPass, cert) : '')}
       </ul>`;
     }
     const d = view.kind === 'draft' ? view.picks : (view.picks ? { qf: view.picks.qf || [], sf: view.picks.sf || [], ch: view.picks.ch } : emptyPicks('playoffs'));
     const n = (d.qf || []).filter(Boolean).length + (d.sf || []).filter(Boolean).length + (d.ch ? 1 : 0);
     return `<ul class="challenges">
-      ${li(n === 7 ? 'ok' : 'todo', '填完全部 7 個預測', `${n} / 7`)}
-      ${li(r ? poChallenge(r, 'qf', 2) || '' : '', '八強猜中 2 個', '', r ? pct(r.pQF, 0) : '')}
-      ${li(r ? poChallenge(r, 'sf', 1) || '' : '', '四強猜中 1 個', '', r ? pct(r.pSF, 0) : '')}
-      ${li(r ? poChallenge(r, 'ch', 1) || '' : '', '猜中冠軍', '', r ? pct(r.pCH, 0) : '')}
+      ${li(n === 7 ? 'ok' : 'todo', _t('填完全部 7 個預測'), `${n} / 7`)}
+      ${li(r ? poChallenge(r, 'qf', 2) || '' : '', _t('八強猜中 2 個'), '', r ? pct(r.pQF, 0) : '')}
+      ${li(r ? poChallenge(r, 'sf', 1) || '' : '', _t('四強猜中 1 個'), '', r ? pct(r.pSF, 0) : '')}
+      ${li(r ? poChallenge(r, 'ch', 1) || '' : '', _t('猜中冠軍'), '', r ? pct(r.pCH, 0) : '')}
     </ul>`;
   }
 
@@ -736,21 +743,21 @@
     const c = coinInfo(entry);
     let seg = '';
     for (let i = 1; i <= c.total; i++) seg += `<i class="t-${c.tierAt(i).key}${i <= c.done ? ' on' : ''}"></i>`;
-    const labels = c.tiers.map((t) => `<span class="t-${t.key}${c.done >= t.need ? ' on' : ''}" style="grid-column:${t.need}">${t.short}</span>`).join('');
-    const stateText = { ok: '已完成', bad: '已失敗', none: '沒有作業' };
-    const dot = (s, label) => `<i class="${s || 'open'}" title="${esc(`${label}：${stateText[s] || '進行中'}`)}"></i>`;
+    const labels = c.tiers.map((t) => `<span class="t-${t.key}${c.done >= t.need ? ' on' : ''}" style="grid-column:${t.need}">${_t(t.short)}</span>`).join('');
+    const stateText = { ok: _t('已完成'), bad: _t('已失敗'), none: _t('沒有作業') };
+    const dot = (s, label) => `<i class="${s || 'open'}" title="${esc(_t('{a}：{b}', { a: _t(label), b: stateText[s] || _t('進行中') }))}"></i>`;
     const row = (cls, name, dots, ct, title = '') => `<li class="${cls}"${title ? ` title="${esc(title)}"` : ''}><span class="sn">${esc(name)}</span><span class="dots">${dots}</span><span class="ct">${ct}</span></li>`;
-    const rows = [row('', '開通硬幣', dot('ok', '開通硬幣'), '1/1')].concat(c.rows.map((r) => row(
+    const rows = [row('', _t('開通硬幣'), dot('ok', _t('開通硬幣')), '1/1')].concat(c.rows.map((r) => row(
       `${r.has ? '' : 'none'}${r.id === app.tab ? ' cur' : ''}`,
-      r.name,
+      _t(r.name),
       r.states.map((s, i) => dot(s, r.labels[i])).join(''),
-      r.has ? `${r.ok}/${r.labels.length}` : '沒有作業',
-      r.has ? '' : `沒有用「${entry.name}」這個名字填的作業`,
+      r.has ? `${r.ok}/${r.labels.length}` : _t('沒有作業'),
+      r.has ? '' : _t('沒有用「{n}」這個名字填的作業', { n: entry.name }),
     ))).join('');
-    const nextMsg = c.next ? `再完成 ${c.next.need - c.done} 項升級${c.next.name}` : '全部挑戰完成';
+    const nextMsg = c.next ? _t('再完成 {n} 項升級{c}', { n: c.next.need - c.done, c: _t(c.next.name) }) : _t('全部挑戰完成');
     return `<div class="panel coin-panel">
-      <div class="card-head"><h2>硬幣等級</h2><span class="muted">${c.done} / ${c.total} 項挑戰</span></div>
-      <div class="coin-now t-${c.tier.key}">${coinIcon(c.tier)}<div><b>${c.tier.name}</b><small>${nextMsg}</small></div></div>
+      <div class="card-head"><h2>${_t('硬幣等級')}</h2><span class="muted">${_t('{a} / {b} 項挑戰', { a: c.done, b: c.total })}</span></div>
+      <div class="coin-now t-${c.tier.key}">${coinIcon(c.tier)}<div><b>${_t(c.tier.name)}</b><small>${nextMsg}</small></div></div>
       <div class="coin-seg" style="--n:${c.total}" aria-hidden="true">${seg}</div>
       <div class="coin-lbl" style="--n:${c.total}" aria-hidden="true">${labels}</div>
       <ul class="coin-rows">${rows}</ul>
@@ -758,17 +765,17 @@
   }
 
   function formHtml() {
-    return `<input class="field" id="fName" maxlength="20" placeholder="你的名字（公開顯示）" value="${esc(app.formName)}" autocomplete="nickname">
-      <input class="field" id="fPin" maxlength="12" type="password" placeholder="${app.edit ? '你的 PIN' : '設定 PIN（4–12 字，修改時要用）'}" value="${esc(app.formPin)}" autocomplete="off">
-      <div class="row2"><button class="btn primary" data-act="save">${app.edit ? '儲存修改' : '儲存作業'}</button><button class="btn" data-act="cancel">取消</button></div>
-      ${app.edit ? '<button class="linkbtn danger" data-act="delete" style="margin-top:8px">刪除這份作業</button>' : '<p class="hint">請照你在遊戲內實際填的作業輸入。之後修改或刪除需要 PIN。</p>'}`;
+    return `<input class="field" id="fName" maxlength="20" placeholder="${_t('你的名字（公開顯示）')}" value="${esc(app.formName)}" autocomplete="nickname">
+      <input class="field" id="fPin" maxlength="12" type="password" placeholder="${app.edit ? _t('你的 PIN') : _t('設定 PIN（4–12 字，修改時要用）')}" value="${esc(app.formPin)}" autocomplete="off">
+      <div class="row2"><button class="btn primary" data-act="save">${app.edit ? _t('儲存修改') : _t('儲存作業')}</button><button class="btn" data-act="cancel">${_t('取消')}</button></div>
+      ${app.edit ? `<button class="linkbtn danger" data-act="delete" style="margin-top:8px">${_t('刪除這份作業')}</button>` : `<p class="hint">${_t('請照你在遊戲內實際填的作業輸入。之後修改或刪除需要 PIN。')}</p>`}`;
   }
 
   function editPanelHtml(cfg, st) {
     const d = draft();
     if (cfg.type !== 'swiss') {
-      return `<div class="panel"><p class="hint" style="margin-top:0">點對戰表裡的隊伍選勝方：先選 4 個八強勝方，四強從你選的隊伍裡挑，再挑冠軍。</p>
-        <div class="row2"><button class="btn" data-act="suggest">推薦作業</button><button class="btn" data-act="clear">清除</button></div>${formHtml()}</div>`;
+      return `<div class="panel"><p class="hint" style="margin-top:0">${_t('點對戰表裡的隊伍選勝方：先選 4 個八強勝方，四強從你選的隊伍裡挑，再挑冠軍。')}</p>
+        <div class="row2"><button class="btn" data-act="suggest">${_t('推薦作業')}</button><button class="btn" data-act="clear">${_t('清除')}</button></div>${formHtml()}</div>`;
     }
     const T = st.teams;
     const order = T.map((t, i) => i).sort((a, b) => T[a].seed - T[b].seed);
@@ -777,16 +784,16 @@
       const t = T[ti];
       const c = catOf(t.name);
       const tip = `${t.name}｜3:0 ${pct(t.p30, 0)} · 3:1/3:2 ${pct(t.pAdvNo30, 0)} · 0:3 ${pct(t.p03, 0)}`;
-      return `<div class="pt${c ? ' picked' : ''}${app.selTeam === t.name ? ' sel' : ''}" draggable="true" data-drag="${ti}" data-sel="${ti}" title="${esc(tip)}">${badge(t.name)}<span class="pn">${esc(t.name)}<small>${t.rec[0]}-${t.rec[1]}${c ? ` · ${CAT_SHORT[c]}` : ''}</small></span></div>`;
+      return `<div class="pt${c ? ' picked' : ''}${app.selTeam === t.name ? ' sel' : ''}" draggable="true" data-drag="${ti}" data-sel="${ti}" title="${esc(tip)}">${badge(t.name)}<span class="pn">${esc(t.name)}<small>${t.rec[0]}-${t.rec[1]}${c ? ` · ${_t(CAT_SHORT[c])}` : ''}</small></span></div>`;
     }).join('');
     const view = { picks: d, r: app.draftEval };
     const info = pickInfo(app.draftEval);
     return `<div class="panel">
       <div class="mini mobile-only">${pickBoxHtml('w30', view, info, true)}${pickBoxHtml('adv', view, info, true)}${pickBoxHtml('l03', view, info, true)}</div>
-      <div class="pool-title"><span>拖動隊伍做出選擇</span><span>${draftCount('swiss', d)}/10</span></div>
+      <div class="pool-title"><span>${_t('拖動隊伍做出選擇')}</span><span>${draftCount('swiss', d)}/10</span></div>
       <div class="pool-grid droppable" data-drop="pool">${pool}</div>
-      <p class="hint">把隊伍拖到 3:0／3:1 3:2／0:3 的圓圈；手機長按隊伍即可拖動，也可以先點隊伍再點圓圈。點圓圈裡的隊伍可移除。</p>
-      <div class="row2"><button class="btn" data-act="suggest">推薦作業</button><button class="btn" data-act="clear">清除</button></div>
+      <p class="hint">${_t('把隊伍拖到 3:0／3:1 3:2／0:3 的圓圈；手機長按隊伍即可拖動，也可以先點隊伍再點圓圈。點圓圈裡的隊伍可移除。')}</p>
+      <div class="row2"><button class="btn" data-act="suggest">${_t('推薦作業')}</button><button class="btn" data-act="clear">${_t('清除')}</button></div>
       ${formHtml()}
     </div>`;
   }
@@ -843,7 +850,7 @@
   function trendHtml(entry, cfg) {
     const h = historyFor(app.tab);
     if (h === 'loading') { // first replay on this device: hold the chart's place
-      return `<div class="panel trend"><div class="card-head"><h2>通過機率走勢</h2><span class="muted">計算中…</span></div><div class="trend-wait"></div></div>`;
+      return `<div class="panel trend"><div class="card-head"><h2>${_t('通過機率走勢')}</h2><span class="muted">${_t('計算中…')}</span></div><div class="trend-wait"></div></div>`;
     }
     if (!h || !h.steps.length || !h.p[entry.id]) return '';
     const pts = h.p[entry.id].map((v, i) => ({ v, step: i ? h.steps[i - 1] : null }));
@@ -861,7 +868,7 @@
     const area = `${line}L${shown[shown.length - 1].x.toFixed(1)},${y(0)}L${shown[0].x.toFixed(1)},${y(0)}Z`;
     // a hairline where each round starts (its first event; results come in end order, so rounds can overlap a little)
     // and the round's name under the stretch until the next one starts
-    const roundName = (r) => (cfg.type === 'swiss' ? `R${r}` : { 1: '八強', 2: '四強', 3: '決賽' }[r] || '');
+    const roundName = (r) => (cfg.type === 'swiss' ? `R${r}` : I18N.lang === 'en' ? { 1: 'QF', 2: 'SF', 3: 'Final' }[r] || '' : { 1: _t('八強'), 2: _t('四強'), 3: _t('決賽') }[r] || '');
     const firstAt = new Map();
     pts.forEach((p, k) => { const r = p.step && p.step.round; if (r != null && !firstAt.has(r)) firstAt.set(r, k); });
     const starts = [...firstAt.entries()].sort((a, b) => a[1] - b[1]);
@@ -878,13 +885,13 @@
     const rows = pts.map((p, k) => {
       if (k <= first) return '';
       const d = p.v - pts[k - 1].v;
-      return `<li><span class="tm">${p.now ? '現在（比賽進行中）' : `${esc(roundName(p.step.round))} · ${stepText(p.step, true)}`}</span><span class="tv">${pct(p.v, 0)}</span><span class="td ${d > 0.0005 ? 'up' : d < -0.0005 ? 'down' : ''}">${deltaText(d)}</span></li>`;
+      return `<li><span class="tm">${p.now ? _t('現在（比賽進行中）') : `${esc(roundName(p.step.round))} · ${stepText(p.step, true)}`}</span><span class="tv">${pct(p.v, 0)}</span><span class="td ${d > 0.0005 ? 'up' : d < -0.0005 ? 'down' : ''}">${deltaText(d)}</span></li>`;
     }).reverse().join('');
     const results = h.steps.filter((x) => x.kind === 'result').length;
     return `<div class="panel trend">
-      <div class="card-head"><h2>通過機率走勢</h2><span class="muted">${results} 場已打完</span></div>
+      <div class="card-head"><h2>${_t('通過機率走勢')}</h2><span class="muted">${_t('{n} 場已打完', { n: results })}</span></div>
       <div class="trend-read" aria-live="polite"></div>
-      <svg class="trend-svg" viewBox="0 0 ${TW} ${TH}" role="img" aria-label="${esc(`${entry.name} 的通過機率走勢，從 ${pct(pts[first].v, 0)} 到 ${pct(last.v, 0)}`)}">
+      <svg class="trend-svg" viewBox="0 0 ${TW} ${TH}" role="img" aria-label="${esc(_t('{n} 的通過機率走勢，從 {a} 到 {b}', { n: entry.name, a: pct(pts[first].v, 0), b: pct(last.v, 0) }))}">
         ${grid}${axis}
         <path class="tarea" d="${area}"/><path class="tline" d="${line}"/>
         <line class="tx" x1="0" x2="0" y1="${TT}" y2="${y(0)}" visibility="hidden"/>
@@ -892,7 +899,7 @@
         <circle class="tdot" r="4" cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}"/>
         <rect class="thit" x="${TL - 6}" y="0" width="${TW - TL - TR + 12}" height="${TH}"/>
       </svg>
-      <details class="fold trend-list"><summary>每場變化</summary><ol>${rows}</ol></details>
+      <details class="fold trend-list"><summary>${_t('每場變化')}</summary><ol>${rows}</ol></details>
     </div>`;
   }
   function deltaText(d) {
@@ -905,8 +912,8 @@
     const ms = s.mapScore ? ` ${e(s.mapScore)}` : '';
     const nm = s.mapName ? ` ${e(s.mapName)}` : '';
     const bo = s.bo ? ` · BO${s.bo}` : '';
-    if (s.kind === 'map') return `${e(s.p1)} vs ${e(s.p2)}${bo} · Map ${s.map}${nm}${ms || ' 結束'}，總比分 ${s.live.s1}:${s.live.s2}`;
-    const m = s.mapScore ? ` · ${s.map > 1 ? `Map ${s.map}${nm}` : nm ? nm.trim() : '比分'}${ms}` : s.inferred ? ' · 推斷' : '';
+    if (s.kind === 'map') return `${e(s.p1)} vs ${e(s.p2)}${bo} · Map ${s.map}${nm}${ms || _t(' 結束')}${_t('，總比分 {s}', { s: `${s.live.s1}:${s.live.s2}` })}`;
+    const m = s.mapScore ? ` · ${s.map > 1 ? `Map ${s.map}${nm}` : nm ? nm.trim() : _t('比分')}${ms}` : s.inferred ? _t(' · 推斷') : '';
     return `${matchText(s, html)}${bo}${m}`;
   }
   function matchText(s, html) { // "A 2:1 B" with the winner marked
@@ -942,7 +949,7 @@
     }
     const sub = document.createElement('small');
     const idx = trend.pts.indexOf(q);
-    sub.textContent = q.now ? '現在（比賽進行中）' : idx === 0 ? '開打前' : stepText(q.step, false);
+    sub.textContent = q.now ? _t('現在（比賽進行中）') : idx === 0 ? _t('開打前') : stepText(q.step, false);
     read.append(top, sub);
   }
   function bindTrend() {
@@ -965,22 +972,22 @@
   function renderLeft() {
     const st = stageRes(app.tab);
     const cfg = stageCfg(app.tab);
-    if (!st || !st.ready) { $('#left').innerHTML = '<div class="panel"><h2>作業</h2><p class="empty" style="margin-top:8px">對戰公布後就能填作業。</p></div>'; return; }
+    if (!st || !st.ready) { $('#left').innerHTML = `<div class="panel"><h2>${_t('作業')}</h2><p class="empty" style="margin-top:8px">${_t('對戰公布後就能填作業。')}</p></div>`; return; }
     const view = currentView();
     const editing = app.mode === 'edit';
     let head;
-    if (editing) head = `<div class="who"><span class="nm">${app.edit ? `修改「${esc(app.edit.name)}」` : '填寫我的作業'}</span><button class="linkbtn" data-act="cancel">取消</button></div>`;
-    else if (view.kind === 'entry') head = `<div class="who"><span class="nm">${esc(view.entry.name)} 的作業</span>${view.entry.late ? '<span class="tag warn" title="最後修改時間在這個階段開打之後">開賽後修改</span>' : ''}<button class="linkbtn" data-act="editEntry">修改</button></div>`;
-    else head = '<div class="who"><span class="nm">還沒有人填作業</span></div>';
+    if (editing) head = `<div class="who"><span class="nm">${app.edit ? _t('修改「{n}」', { n: esc(app.edit.name) }) : _t('填寫我的作業')}</span><button class="linkbtn" data-act="cancel">${_t('取消')}</button></div>`;
+    else if (view.kind === 'entry') head = `<div class="who"><span class="nm">${_t('{n} 的作業', { n: esc(view.entry.name) })}</span>${view.entry.late ? `<span class="tag warn" title="${_t('最後修改時間在這個階段開打之後')}">${_t('開賽後修改')}</span>` : ''}<button class="linkbtn" data-act="editEntry">${_t('修改')}</button></div>`;
+    else head = `<div class="who"><span class="nm">${_t('還沒有人填作業')}</span></div>`;
     let body = '';
     if (view.kind !== 'none') {
       const r = view.r;
       const cert = certainty(r, cfg.type);
       const p = r ? r.pPass : null;
-      body = `<div class="bigp"><span>${cfg.type === 'swiss' ? '通過機率' : '三關全過機率'}</span><b>${passPct(p, cert)}</b></div>
+      body = `<div class="bigp"><span>${cfg.type === 'swiss' ? _t('通過機率') : _t('三關全過機率')}</span><b>${passPct(p, cert)}</b></div>
         <div class="bar"><i style="width:${p == null ? 0 : (p * 100).toFixed(1)}%"></i></div>${challengesHtml(cfg.type, view)}`;
     } else {
-      body = '<button class="btn primary block" style="margin-top:12px" data-act="new">＋ 填寫我的作業</button>';
+      body = `<button class="btn primary block" style="margin-top:12px" data-act="new">${_t('＋ 填寫我的作業')}</button>`;
     }
     const tr = !editing && view.kind === 'entry' ? trendHtml(view.entry, cfg) : '';
     if (!tr) trend = null;
@@ -1001,14 +1008,14 @@
       const sel = app.mode === 'view' && view.kind === 'entry' && view.entry.id === e.id;
       const fill = cert === 'ok' ? 100 : cert === 'bad' || p == null ? 0 : p * 100;
       const c = coinInfo(e);
-      const coin = coinIcon(c.tier, 'sm', `${c.tier.name} · ${c.done}/${c.total} 項挑戰`);
-      return `<li class="lb-row${sel ? ' sel' : ''}" data-view="${esc(e.id)}" style="--p:${fill.toFixed(1)}%"><span class="rk">${i + 1}</span><span class="nm">${coin}${esc(e.name)}${mine.includes(e.id) ? '<em>我</em>' : ''}</span><span class="pp">${passPct(p, cert)}</span></li>`;
+      const coin = coinIcon(c.tier, 'sm', `${_t(c.tier.name)} · ${_t('{a} / {b} 項挑戰', { a: c.done, b: c.total })}`);
+      return `<li class="lb-row${sel ? ' sel' : ''}" data-view="${esc(e.id)}" style="--p:${fill.toFixed(1)}%"><span class="rk">${i + 1}</span><span class="nm">${coin}${esc(e.name)}${mine.includes(e.id) ? `<em>${_t('我')}</em>` : ''}</span><span class="pp">${passPct(p, cert)}</span></li>`;
     }).join('');
     $('#right').innerHTML = `<div class="panel">
-      <div class="card-head"><h2>作業排行榜</h2><span class="muted">${list.length} 份</span></div>
-      ${st && st.ready && app.mode !== 'edit' ? '<button class="btn primary block" data-act="new">＋ 填寫我的作業</button>' : ''}
-      ${list.length ? `<ol class="lb">${rows}</ol>` : '<p class="empty" style="margin-top:8px">還沒有人填作業。</p>'}
-      <p class="hint">點名字可以在對戰表上看他的作業。</p>
+      <div class="card-head"><h2>${_t('作業排行榜')}</h2><span class="muted">${_t('{n} 份', { n: list.length })}</span></div>
+      ${st && st.ready && app.mode !== 'edit' ? `<button class="btn primary block" data-act="new">${_t('＋ 填寫我的作業')}</button>` : ''}
+      ${list.length ? `<ol class="lb">${rows}</ol>` : `<p class="empty" style="margin-top:8px">${_t('還沒有人填作業。')}</p>`}
+      <p class="hint">${_t('點名字可以在對戰表上看他的作業。')}</p>
     </div>${app.mode !== 'edit' && view.kind === 'entry' ? coinPanelHtml(view.entry) : ''}`;
   }
 
@@ -1020,16 +1027,16 @@
   function renderTeams() {
     const cfg = stageCfg(app.tab);
     const st = stageRes(app.tab);
-    if (!st || !st.ready) { $('#teams').innerHTML = '<p class="empty">對戰公布後顯示。</p>'; return; }
+    if (!st || !st.ready) { $('#teams').innerHTML = `<p class="empty">${_t('對戰公布後顯示。')}</p>`; return; }
     const cell = (t, extra = '') => `<td><div class="tcell">${badge(t.name)}<span>${esc(t.name)}${extra}</span></div></td>`;
     if (cfg.type === 'swiss') {
       const rows = st.teams.slice().sort((a, b) => b.pAdv - a.pAdv || a.seed - b.seed).map((t) =>
         `<tr>${cell(t, ` <small>#${t.seed}</small>`)}<td>${t.rec[0]}-${t.rec[1]}</td><td>${heat(t.p30)}</td><td>${heat(t.p31)}</td><td>${heat(t.p32)}</td><td>${heat(t.pAdv)}</td><td>${heat(t.p03)}</td><td>${strength(t.rating)}</td></tr>`).join('');
-      $('#teams').innerHTML = `<table><thead><tr><th>隊伍</th><th>戰績</th><th>3:0</th><th>3:1</th><th>3:2</th><th>晉級合計</th><th>0:3</th><th title="對上平均隊伍的單張地圖勝率">實力</th></tr></thead><tbody>${rows}</tbody></table>`;
+      $('#teams').innerHTML = `<table><thead><tr><th>${_t('隊伍')}</th><th>${_t('戰績')}</th><th>3:0</th><th>3:1</th><th>3:2</th><th>${_t('晉級合計')}</th><th>0:3</th><th title="${_t('對上平均隊伍的單張地圖勝率')}">${_t('實力')}</th></tr></thead><tbody>${rows}</tbody></table>`;
     } else {
       const rows = st.teams.slice().sort((a, b) => b.pChamp - a.pChamp).map((t) =>
         `<tr>${cell(t)}<td>${heat(t.pSF)}</td><td>${heat(t.pFinal)}</td><td>${heat(t.pChamp)}</td><td>${strength(t.rating)}</td></tr>`).join('');
-      $('#teams').innerHTML = `<table><thead><tr><th>隊伍</th><th>進四強</th><th>進決賽</th><th>冠軍</th><th title="對上平均隊伍的單張地圖勝率">實力</th></tr></thead><tbody>${rows}</tbody></table>`;
+      $('#teams').innerHTML = `<table><thead><tr><th>${_t('隊伍')}</th><th>${_t('進四強')}</th><th>${_t('進決賽')}</th><th>${_t('冠軍')}</th><th title="${_t('對上平均隊伍的單張地圖勝率')}">${_t('實力')}</th></tr></thead><tbody>${rows}</tbody></table>`;
     }
   }
 
@@ -1062,7 +1069,7 @@
     if (slot == null || Number.isNaN(slot)) {
       if (from && from.c === cat) { afterDraftChange(); return; }
       slot = d[cat].indexOf(null);
-      if (slot < 0) { toast(`${BOX_HEAD[cat]} 已選滿 ${LIMITS[cat]} 隊，拖到某個圓圈就能替換`, true); afterDraftChange(); return; }
+      if (slot < 0) { toast(_t('{box} 已選滿 {n} 隊，拖到某個圓圈就能替換', { box: _t(BOX_HEAD[cat]), n: LIMITS[cat] }), true); afterDraftChange(); return; }
     }
     if (from && from.c === cat && from.i === slot) { afterDraftChange(); return; }
     const occupant = d[cat][slot];
@@ -1110,11 +1117,11 @@
     if (!e) return;
     let pin = store.get('pins', {})[id];
     if (!pin) {
-      pin = window.prompt(`輸入「${e.name}」的 PIN`);
+      pin = window.prompt(_t('輸入「{n}」的 PIN', { n: e.name }));
       if (!pin) return;
     }
     const res = await fetch(`/api/entries/${id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin, verifyOnly: true }) });
-    if (!res.ok) { const j = await res.json().catch(() => ({})); toast(j.error || 'PIN 錯誤', true); return; }
+    if (!res.ok) { const j = await res.json().catch(() => ({})); toast(_t(j.error || _t('PIN 錯誤')), true); return; }
     const pins = store.get('pins', {});
     pins[id] = pin;
     store.set('pins', pins);
@@ -1143,29 +1150,33 @@
 
   async function suggest() {
     const m = await ask({ type: 'suggest', stage: app.tab });
-    if (!m.picks) { toast('目前無法推薦', true); return; }
+    if (!m.picks) { toast(_t('目前無法推薦'), true); return; }
     app.drafts[app.tab] = m.picks;
     afterDraftChange();
-    toast('已填入模擬中通過機率最高的組合');
+    toast(_t('已填入模擬中通過機率最高的組合'));
   }
 
   async function save() {
     const cfg = stageCfg(app.tab);
     const d = draft();
-    if (draftCount(cfg.type, d) !== (cfg.type === 'swiss' ? 10 : 7)) { toast(cfg.type === 'swiss' ? '要選滿 2 隊 3:0、6 隊晉級、2 隊 0:3' : '八強、四強、冠軍都要選', true); return; }
+    if (draftCount(cfg.type, d) !== (cfg.type === 'swiss' ? 10 : 7)) { toast(cfg.type === 'swiss' ? _t('要選滿 2 隊 3:0、6 隊晉級、2 隊 0:3') : _t('八強、四強、冠軍都要選'), true); return; }
     const name = app.formName.trim();
     const pin = app.formPin;
-    if (!name) { toast('請輸入名字', true); return; }
-    if (pin.length < 4) { toast('PIN 至少 4 個字', true); return; }
+    if (!name) { toast(_t('請輸入名字'), true); return; }
+    if (pin.length < 4) { toast(_t('PIN 至少 4 個字'), true); return; }
     const picks = cfg.type === 'swiss' ? { w30: d.w30, adv: d.adv, l03: d.l03 } : { qf: d.qf, sf: d.sf, ch: d.ch };
     const editing = !!app.edit;
+    let turnstile = null;
+    if (!editing) {
+      try { turnstile = await turnstileToken(); } catch { toast(_t('人機驗證沒有通過，請再試一次'), true); return; }
+    }
     const res = await fetch(editing ? `/api/entries/${app.edit.id}` : '/api/entries', {
       method: editing ? 'PUT' : 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ stage: app.tab, name, pin, picks }),
+      body: JSON.stringify({ stage: app.tab, name, pin, picks, turnstile }),
     });
     const j = await res.json().catch(() => ({}));
-    if (!res.ok) { toast(j.error || '儲存失敗', true); return; }
+    if (!res.ok) { toast(_t(j.error || _t('儲存失敗')), true); return; }
     const id = editing ? app.edit.id : j.id;
     const pins = store.get('pins', {});
     pins[id] = pin;
@@ -1177,21 +1188,56 @@
     app.edit = null;
     app.formPin = '';
     app.draftEval = null;
-    toast('已儲存！排行榜更新中…');
+    toast(_t('已儲存！排行榜更新中…'));
     await poll();
     renderAll();
   }
 
+  // Cloudflare Turnstile before a new entry is saved (only when the server sends a site key). The widget stays
+  // invisible unless Cloudflare wants an interaction; it lives in #tsHost, outside the parts that re-render.
+  let tsScript = null;
+  function turnstileToken() {
+    const key = app.cfg && app.cfg.ts;
+    if (!key) return Promise.resolve(null);
+    if (!tsScript) {
+      tsScript = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        s.async = true;
+        s.onload = resolve;
+        s.onerror = () => { tsScript = null; reject(new Error('turnstile script')); };
+        document.head.appendChild(s);
+      });
+    }
+    return tsScript.then(() => new Promise((resolve, reject) => {
+      const host = $('#tsHost');
+      host.textContent = '';
+      const box = document.createElement('div');
+      host.appendChild(box);
+      let id = null;
+      const done = (f, v) => { setTimeout(() => { try { window.turnstile.remove(id); } catch { /* gone */ } host.textContent = ''; }, 0); f(v); };
+      id = window.turnstile.render(box, {
+        sitekey: key,
+        language: I18N.lang === 'en' ? 'en' : 'zh-tw',
+        theme: I18N.theme,
+        appearance: 'interaction-only',
+        callback: (tok) => done(resolve, tok),
+        'error-callback': () => done(reject, new Error('turnstile')),
+        'timeout-callback': () => done(reject, new Error('turnstile timeout')),
+      });
+    }));
+  }
+
   async function del() {
     if (!app.edit) return;
-    if (!window.confirm(`確定刪除「${app.edit.name}」的作業？`)) return;
+    if (!window.confirm(_t('確定刪除「{n}」的作業？', { n: app.edit.name }))) return;
     const res = await fetch(`/api/entries/${app.edit.id}`, { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin: app.formPin }) });
     const j = await res.json().catch(() => ({}));
-    if (!res.ok) { toast(j.error || '刪除失敗', true); return; }
+    if (!res.ok) { toast(_t(j.error || _t('刪除失敗')), true); return; }
     delete app.viewId[app.tab];
     app.drafts[app.tab] = emptyPicks(stageCfg(app.tab).type);
     cancelEdit();
-    toast('已刪除');
+    toast(_t('已刪除'));
     await poll();
     renderAll();
   }
@@ -1228,9 +1274,9 @@
       const el = document.createElement('div');
       el.className = 'maps-pop';
       el.setAttribute('role', 'dialog');
-      el.setAttribute('aria-label', `${x.w.a} vs ${x.w.b} 誰贏的話通過機率`);
+      el.setAttribute('aria-label', _t('{a} vs {b} 誰贏的話通過機率', { a: x.w.a, b: x.w.b }));
       el.innerHTML = `<div class="mp-h"><span class="mp-t">${badge(x.w.a)}</span><b>vs</b><span class="mp-t r">${badge(x.w.b)}</span></div>
-        <p class="wi-cap">「${esc(x.entry.name)}」的${passWord(x.cfg)}，現在 ${pct(x.cur, 1)}</p>${whatIfRows(x, m)}`;
+        <p class="wi-cap">${_t('「{n}」的{w}，現在 {p}', { n: esc(x.entry.name), w: passWord(x.cfg), p: pct(x.cur, 1) })}</p>${whatIfRows(x, m)}`;
       document.body.appendChild(el);
       pop.el = el; pop.src = src;
       src.setAttribute('aria-expanded', 'true');
@@ -1242,13 +1288,13 @@
     const names = (d.names || '').split(',');
     const rows = d.maps.split(',').map((x, i) => {
       const [r1, r2] = x.split(':').map(Number);
-      const label = names[i] ? `<span class="mp-n" title="地圖 ${i + 1}">${esc(names[i])}</span>` : `<span class="mp-n">地圖 ${i + 1}</span>`;
-      return `<div class="mp-r">${label}<b class="${r1 > r2 ? 'w' : ''}">${r1}</b><i>:</i><b class="${r2 > r1 ? 'w' : ''}">${r2}</b><span class="mp-ot">${Math.max(r1, r2) > 13 ? '延長' : ''}</span></div>`;
+      const label = names[i] ? `<span class="mp-n" title="${_t('地圖 {n}', { n: i + 1 })}">${esc(names[i])}</span>` : `<span class="mp-n">${_t('地圖 {n}', { n: i + 1 })}</span>`;
+      return `<div class="mp-r">${label}<b class="${r1 > r2 ? 'w' : ''}">${r1}</b><i>:</i><b class="${r2 > r1 ? 'w' : ''}">${r2}</b><span class="mp-ot">${Math.max(r1, r2) > 13 ? _t('延長') : ''}</span></div>`;
     }).join('');
     const el = document.createElement('div');
     el.className = 'maps-pop';
     el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-label', `${d.a} vs ${d.b} 每張地圖比分`);
+    el.setAttribute('aria-label', _t('{a} vs {b} 每張地圖比分', { a: d.a, b: d.b }));
     el.innerHTML = `<div class="mp-h">${team(d.a, s1 > s2, false)}<b>${esc(d.score)}</b>${team(d.b, s2 > s1, true)}</div>${rows}`;
     document.body.appendChild(el);
     pop.el = el; pop.src = src;
@@ -1270,6 +1316,10 @@
     const series = ev.target.closest('[data-maps],[data-whatif]');
     if (series && !ev.target.closest('[data-po]')) { openMaps(series); return; }
     closeMaps();
+    if (ev.target.closest('#langBtn')) { I18N.setLang(I18N.lang === 'en' ? 'zh' : 'en'); return; }
+    if (ev.target.closest('#themeBtn')) { I18N.toggleTheme(); return; }
+    if (ev.target.closest('[data-act="reload"]')) { location.reload(); return; }
+    if (ev.target.closest('[data-act="dismissUpdate"]')) { app.dismissedBuild = app.cfg && app.cfg.build; $('#updateBar').remove(); return; }
     if (ev.target.closest('#refresh')) {
       const b = $('#refresh');
       b.classList.add('spin');
@@ -1425,6 +1475,34 @@
     dropOnto(z, Number(e.dataTransfer.getData('text/plain')));
   });
   document.addEventListener('dragend', () => $$('.over').forEach((x) => x.classList.remove('over')));
+
+  // ---------- a newer front end was deployed: offer a reload ----------
+  function showUpdate() {
+    if ($('#updateBar') || app.dismissedBuild === app.cfg.build) return;
+    const bar = document.createElement('div');
+    bar.id = 'updateBar';
+    bar.className = 'update-bar';
+    bar.setAttribute('role', 'status');
+    bar.innerHTML = `<span>${_t('網站已更新')}</span><button class="btn primary" data-act="reload">${_t('重新載入')}</button><button class="x" data-act="dismissUpdate" aria-label="${_t('關閉')}">×</button>`;
+    document.body.appendChild(bar);
+  }
+
+  // ---------- language / theme switches (public/i18n.js) ----------
+  function renderSwitches() {
+    const b = $('#langBtn');
+    const label = I18N.lang === 'en' ? _t('切換成中文') : _t('切換成英文');
+    b.textContent = I18N.lang === 'en' ? '中文' : 'EN';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+  }
+  I18N.onChange(() => {
+    renderSwitches();
+    renderSync();
+    renderAll();
+    const bar = $('#updateBar');
+    if (bar) { bar.remove(); showUpdate(); }
+  });
+  renderSwitches();
 
   setInterval(renderSync, 30000);
   poll(true).then(schedule);

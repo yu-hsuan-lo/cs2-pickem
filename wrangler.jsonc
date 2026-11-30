@@ -8,5 +8,12 @@
     { "binding": "DB", "database_name": "cs2-pickem", "database_id": "8b2fe352-7ef8-4d6e-b79b-2a1ac122e16a" }
   ],
   "triggers": { "crons": ["* * * * *"] },
+  // per-IP bursts on /api/* (src/guard.js); counted per Cloudflare data centre
+  "ratelimits": [
+    { "name": "READ_LIMIT", "namespace_id": "1001", "simple": { "limit": 300, "period": 60 } },
+    { "name": "WRITE_LIMIT", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } }
+  ],
+  // public Turnstile site key (the secret is the Worker secret TURNSTILE_SECRET); empty = Turnstile off
+  "vars": { "TURNSTILE_SITEKEY": "" },
   "observability": { "enabled": true }
 }
