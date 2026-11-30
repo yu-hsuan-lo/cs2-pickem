@@ -529,7 +529,15 @@ body.touch-dragging { overscroll-behavior: none; }
   .topbar { gap: 8px 8px; padding: 8px 12px; }
   .brand { flex: 1 1 0; }
   .brand > div { min-width: 0; }
-  .brand .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .brand h1, .brand .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .brand h1 { letter-spacing: 0.01em; }
   .stabs { order: 1; width: 100%; }
   .sync { order: 2; width: 100%; margin-left: 0; text-align: left; font-size: 11px; }
+}
+@media (max-width: 480px) {
+  .brand { gap: 8px; }
+  .brand .logo { width: 34px; height: 34px; }
+  .brand h1 { font-size: 16px; }
+  .icon-btn { width: 32px; height: 32px; }
+  .icon-btn.txt { min-width: 32px; padding: 0 6px; }
 }

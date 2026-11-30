@@ -4,7 +4,7 @@ CS2 Major Pick'Em（觀眾通行證）的作業通過機率排行網站。它用
 
 網址：https://cs2.majorpickem.workers.dev/（Worker 名稱 `cs2`，Cloudflare 帳號的 workers.dev 子網域 `majorpickem`）。2026-12-01 前是 `cs2-pickem.cs2-pickem.workers.dev`，換子網域後舊網址已失效；舊的 `cs2-pickem` Worker 還留在帳號裡，但已關閉網址和排程。
 
-- **前端**：`public/`，純 HTML/CSS/JS。模擬在瀏覽器的 Web Worker 裡跑（`sim-core.js`）。
+- **前端**：`public/`，純 HTML/CSS/JS。模擬在瀏覽器的 Web Worker 裡跑（`sim-core.js`）。中英文、深淺色見下方〈語言與主題〉。
 - **後端**：`src/worker.js`，Cloudflare Worker 加 D1 資料庫。它每分鐘跑一次排程，依額度決定這次要不要向 OddsPapi 抓賽程、比分和賠率。
 - **資料來源**：OddsPapi 免費方案，每月 250 次請求，每月 1 號 UTC 00:00 重置。
   - `/v4/historical-odds` 不算額度，但只能查已結束的比賽，所以拿來補抓收盤賠率。
@@ -28,6 +28,34 @@ node scripts/browser-check.mjs out/ --live --tab s2   # 用無頭 Chromium 開�
   - 每把的額度會加總，用來分配每天能用的次數。
   - 抓資料時照編號順序用：前一把只剩 2 次時，就換下一把。
   - 管理頁會分別列出每把的用量。
+- 也可以在管理頁的「OddsPapi 金鑰」直接新增金鑰，不用部署：
+  - 新增前會先打免費的 `/account` 確認金鑰有效，存在 D1 的 `api_keys` 表。
+  - 使用順序：secret 的金鑰（最後一把除外）→ 管理頁新增的（先加的先用）→ 最後一把 secret。最後一把 secret 是站長自己的金鑰，永遠最後用。
+  - 管理頁只看得到金鑰的前後 4 碼。停用只是標記，隨時可以恢復；secret 的金鑰只能用 wrangler 改。
+- Turnstile（新增作業時的人機驗證）：公開的 site key 放在 `wrangler.jsonc` 的 `vars.TURNSTILE_SITEKEY`，secret 用 `npx wrangler secret put TURNSTILE_SECRET` 設定。兩個都有才會啟用，沒設定時新增作業不做人機驗證。
+
+## 語言與主題
+
+- `public/i18n.js` 在 `<head>` 載入，負責語言和深淺色，`index.html` 和 `admin.html` 共用。
+- 程式裡的文字都寫中文，用 `_t('中文 {n}', { n })` 包起來；英文版從 `i18n.js` 的 `EN` 對照表查，查不到就顯示中文。改中文文字時，要一起改 `EN` 裡同一句的 key。
+  - 英文是寫給 CS2 玩家看的在地化用語（遊戲內 Pick'Em 的 3-0 / Advance / 0-3、Major Coin 等），不是逐字翻譯。
+  - HTML 裡的固定文字用 `data-i18n`、`data-i18n-title`、`data-i18n-aria` 標記。
+  - 伺服器的錯誤訊息是中文，前端用同一張表翻譯（另附 `code` 欄位）。
+- 預設：語言依瀏覽器（中文系統顯示中文，其他顯示英文），主題依系統深淺色。右上角的按鈕可以切換，選擇會存在 localStorage。
+- 管理頁（`data-fixed-lang`）固定中文，只跟著主題。
+- 淺色主題的顏色在 `style.css` 的 `:root[data-theme="light"]`。
+
+## 資安與流量
+
+- `src/guard.js`：
+  - 每個 IP 每分鐘最多 300 次讀取、20 次寫入（Workers Rate Limiting，各資料中心分開計，所以同時大量送出時會漏掉一些）。
+  - D1 的 `guard` 表記較長的封鎖：同一份作業 PIN 錯 10 次、同一個 IP PIN 錯 30 次、管理員密碼同一個 IP 錯 10 次，都封鎖到那一小時結束；同一個 IP 每小時最多新增 15 份作業。每個階段最多 500 份作業。
+  - 寫入要同源的 JSON 請求（擋 CSRF），請求內容上限 16 KB，管理員密碼用固定時間比對。
+  - 測試後要解除封鎖：`DELETE FROM guard;`（排程也會清掉過期的紀錄）。
+- `public/_headers`：靜態檔的 CSP、防嵌入、HSTS 等標頭。Worker 自己的回應（`/api/*`、logo）由 `guard.js` 加標頭。
+- `/api/history` 每個 Worker isolate 會快取到 state 版本變了為止（最多 5 分鐘），省 D1 讀取額度。
+- `/api/state` 回傳 `cfg.build`（前端靜態檔的 ETag 雜湊）。部署新版後，已開著的頁面會跳出「網站已更新」，按下就重新載入。
+- `public/og.png` 是分享到 Discord、LINE 等的預覽圖（1200×630）。
 - 管理頁在 `/admin.html`，可以：
   - 手動補登勝方
   - 立即同步
