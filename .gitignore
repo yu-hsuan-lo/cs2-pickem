@@ -1,0 +1,21 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env
+seed/
+.tools/
+seed_backfill.log
+
+# editor / tool / sandbox files
+.claude
+.idea
+.vscode
+.mcp.json
+.bashrc
+.bash_profile
+.profile
+.zshrc
+.zprofile
+.gitconfig
+.gitmodules
+.ripgreprc

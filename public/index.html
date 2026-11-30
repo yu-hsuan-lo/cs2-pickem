@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CS2 作業通過機率</title>
+<meta name="description" content="CS2 Major Pick'Em 作業通過機率排行，依博彩公司賠率即時模擬。">
+<meta name="theme-color" content="#17110e">
+<link rel="icon" type="image/png" href="favicon-64.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="game">
+<header class="top">
+  <div class="topbar">
+    <div class="brand">
+      <img class="logo" src="coin-128.webp" alt="" width="40" height="40">
+      <div>
+        <h1>賽事競猜挑戰</h1>
+        <p class="sub" id="eventName">Major Pick'Em · 作業通過機率</p>
+      </div>
+    </div>
+    <nav class="stabs" id="tabs" role="tablist"></nav>
+    <button class="icon-btn" id="refresh" title="重新整理" aria-label="重新整理">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <div class="sync" id="sync" aria-live="polite">載入中…</div>
+  </div>
+</header>
+
+<main class="layout" id="layout">
+  <aside class="side-left" id="left"></aside>
+
+  <section class="center">
+    <div class="notice" id="notice"></div>
+    <div class="bracket-scroll" id="bracketScroll"><div id="bracket"></div></div>
+    <div class="bracket-foot" id="actualToggle" hidden>
+      <label class="gcheck"><input type="checkbox" id="showActual"><span class="box" aria-hidden="true"></span>顯示實際結果</label>
+    </div>
+    <p class="swipe-hint">← 左右滑動看完整對戰表 →</p>
+    <details class="fold" id="teamsFold">
+      <summary>隊伍機率表</summary>
+      <div class="table-scroll" id="teams"></div>
+    </details>
+  </section>
+
+  <aside class="side-right" id="right"></aside>
+</main>
+
+<footer class="foot">
+  <span>資料來源：OddsPapi、Liquipedia</span>
+  <a href="admin.html">管理</a>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

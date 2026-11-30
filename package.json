@@ -1,0 +1,17 @@
+{
+  "name": "cs2-pickem",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --test-scheduled",
+    "deploy": "wrangler deploy",
+    "db:init:local": "wrangler d1 execute cs2-pickem --local --file schema.sql",
+    "db:seed:local": "wrangler d1 execute cs2-pickem --local --file seed/seed.sql",
+    "db:init:remote": "wrangler d1 execute cs2-pickem --remote --file schema.sql",
+    "db:seed:remote": "wrangler d1 execute cs2-pickem --remote --file seed/seed.sql",
+    "backfill": "node scripts/backfill.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.169.1"
+  }
+}
