@@ -383,10 +383,9 @@ async function deleteEntry(req, env, id) {
 }
 
 // ---------- OddsPapi ----------
-// API keys in spending order: billable requests use one key until it is nearly used up, then the next. Their monthly
-// quotas are pooled for the daily allowance. Order: the Worker secrets ODDSPAPI_KEY, ODDSPAPI_KEY_2, … (up to _10)
-// except the last one, then the keys added on the admin page (table api_keys, oldest first), then the last secret,
-// which is the site owner's own key and is always spent last.
+// API keys: the Worker secrets ODDSPAPI_KEY, ODDSPAPI_KEY_2, … (up to _10) and the keys added on the admin page
+// (table api_keys). Their monthly quotas are pooled for the daily allowance, and no key is ranked above another: each
+// billable request goes to the key with the most requests left (see spend() in sync), so they all run down evenly.
 const secretKeys = (env) =>
   [env.ODDSPAPI_KEY, ...Array.from({ length: 9 }, (_, i) => env[`ODDSPAPI_KEY_${i + 2}`])].filter(Boolean);
 async function apiKeys(env) {
@@ -396,7 +395,7 @@ async function apiKeys(env) {
     added = (await env.DB.prepare('SELECT k FROM api_keys WHERE removed_at IS NULL ORDER BY added_at').all()).results
       .map((r) => r.k).filter((k) => !secrets.includes(k));
   } catch (e) { console.error('api_keys', e); }
-  return secrets.length ? [...secrets.slice(0, -1), ...added, secrets[secrets.length - 1]] : added;
+  return [...secrets, ...added];
 }
 const keyTag = (k) => k.slice(0, 8); // meta.keys is keyed by this
 const keyShown = (k) => `${k.slice(0, 4)}…${k.slice(-4)}`; // never send a whole key to the admin page
@@ -568,15 +567,18 @@ async function sync(env, { force = false } = {}) {
   const usable = left.reduce((a, b) => a + b, 0);
   const allowance = allowanceForToday(now, remaining + usedToday);
   let budget = force ? usable : Math.max(0, Math.min(usable, allowance - usedToday));
-  // Returns the key to bill the next request to, or null when today's budget is spent.
+  // Returns the key to bill the next request to (the one with the most requests left, so every key runs down
+  // evenly), or null when today's budget is spent.
+  const mostLeft = (arr) => arr.reduce((best, n, k) => (n > 0 && (best < 0 || n > arr[best]) ? k : best), -1);
   const spend = () => {
-    const i = left.findIndex((n) => n > 0);
+    const i = mostLeft(left);
     if (budget <= 0 || i < 0) return null;
     budget--; left[i]--;
     quotas[i].used++; // until the next /account check (quotas[i] is meta.keys[tag])
     return keys[i];
   };
-  const freeKey = keys[0];
+  // unmetered calls (historical odds) also go to the key with the most quota left, in case a used-up key is refused
+  const freeKey = keys[Math.max(0, mostLeft(quotas.map((q) => q.limit - q.used)))];
 
   const fixtures = (await env.DB.prepare('SELECT * FROM fixtures').all()).results;
   const byId = new Map(fixtures.map((f) => [f.id, f]));

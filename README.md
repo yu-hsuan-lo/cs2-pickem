@@ -26,11 +26,11 @@ node scripts/browser-check.mjs out/ --live --tab s2   # 用無頭 Chromium 開�
 - 線上版的金鑰和密碼要用 `npx wrangler secret put ODDSPAPI_KEY` 和 `npx wrangler secret put ADMIN_PASSWORD` 設定。
 - 可以放多把 OddsPapi 金鑰：`ODDSPAPI_KEY`、`ODDSPAPI_KEY_2`、`ODDSPAPI_KEY_3`…（最多到 `_10`）。
   - 每把的額度會加總，用來分配每天能用的次數。
-  - 抓資料時照編號順序用：前一把只剩 2 次時，就換下一把。
+  - 金鑰沒有先後順序，平均使用：每次要花額度的請求都用剩餘次數最多的那把，每把保留 2 次不用。不花額度的 `/historical-odds` 也用剩最多的那把。
   - 管理頁會分別列出每把的用量。
 - 也可以在管理頁的「OddsPapi 金鑰」直接新增金鑰，不用部署：
   - 新增前會先打免費的 `/account` 確認金鑰有效，存在 D1 的 `api_keys` 表。
-  - 使用順序：secret 的金鑰（最後一把除外）→ 管理頁新增的（先加的先用）→ 最後一把 secret。最後一把 secret 是站長自己的金鑰，永遠最後用。
+  - 和 secret 的金鑰一起平均使用，沒有先後。
   - 管理頁只看得到金鑰的前後 4 碼。停用只是標記，隨時可以恢復；secret 的金鑰只能用 wrangler 改。
 - Turnstile（新增作業時的人機驗證）：公開的 site key 放在 `wrangler.jsonc` 的 `vars.TURNSTILE_SITEKEY`，secret 用 `npx wrangler secret put TURNSTILE_SECRET` 設定。兩個都有才會啟用，沒設定時新增作業不做人機驗證。
 

@@ -44,7 +44,7 @@
   function renderSync(meta) {
     const q = meta.quota || {};
     const perKey = Array.isArray(q.keys) && q.keys.length > 1
-      ? `（${q.keys.map((k, i) => `金鑰 ${i + 1}：${k.used}/${k.limit}`).join('、')}）` : '';
+      ? `（各金鑰 ${q.keys.map((k) => `${k.used}/${k.limit}`).join('、')}）` : '';
     const pace = meta.pace
       ? `<br>更新速度 ×${meta.speed}：賽程每 ${meta.pace.fxGap} 分鐘，比賽中比分每 ${meta.pace.liveGap} 分鐘、每場最多 ${meta.pace.liveMax} 次` : '';
     $('#syncInfo').innerHTML = `API 額度：${q.used ?? '—'} / ${q.limit ?? '—'}${perKey}　今天還可用：${meta.budgetLeftToday ?? '—'}${pace}<br>
@@ -52,13 +52,13 @@
     $('#log').textContent = (meta.log || []).map((l) => `${fmt(l.t)}  ${l.ep.padEnd(9)} ${String(l.st).padEnd(4)} ${l.note || ''}`).join('\n') || '還沒有紀錄';
   }
 
-  // OddsPapi keys in spending order (only their first and last 4 characters ever reach this page)
+  // OddsPapi keys, all spent evenly (only their first and last 4 characters ever reach this page)
   async function loadKeys() {
     try {
       const k = await call('/api/admin/keys');
-      const used = (x) => (x.limit != null ? ` · 已用 ${x.used}/${x.limit}` : ' · 額度下次排程時查詢');
-      const on = (x, i) => `<div class="fx"><span class="when">第 ${i + 1} 把</span><span class="teams"><code>${esc(x.shown)}</code> <small class="muted">${x.src === 'secret' ? 'Worker secret' : '管理頁新增'}${used(x)}</small></span>${x.src === 'admin' ? `<button class="btn danger" data-keyoff="${esc(x.id)}" data-shown="${esc(x.shown)}">停用</button>` : ''}</div>`;
-      const off = (x) => `<div class="fx"><span class="when">已停用</span><span class="teams"><code>${esc(x.shown)}</code> <small class="muted">${fmt(x.at)} 停用</small></span><button class="btn" data-keyon="${esc(x.id)}">恢復</button></div>`;
+      const used = (x) => (x.limit != null ? ` · 已用 ${x.used}/${x.limit}，剩 ${x.limit - x.used}` : ' · 額度下次排程時查詢');
+      const on = (x) => `<div class="fx"><span class="teams"><code>${esc(x.shown)}</code> <small class="muted">${x.src === 'secret' ? 'Worker secret' : '管理頁新增'}${used(x)}</small></span>${x.src === 'admin' ? `<button class="btn danger" data-keyoff="${esc(x.id)}" data-shown="${esc(x.shown)}">停用</button>` : ''}</div>`;
+      const off = (x) => `<div class="fx"><span class="teams"><code>${esc(x.shown)}</code> <small class="muted">已停用 · ${fmt(x.at)}</small></span><button class="btn" data-keyon="${esc(x.id)}">恢復</button></div>`;
       $('#keys').innerHTML = k.keys.map(on).join('') + k.removed.map(off).join('');
     } catch (e) {
       $('#keys').textContent = e.message;
