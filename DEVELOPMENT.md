@@ -82,7 +82,7 @@ node scripts/browser-check.mjs out/ --live --tab s2   # 用無頭 Chromium 開�
 - 比分來自 `/v4/scores` 每張圖的 `p1`、`p2`、`p3`…，存在 `fixtures.maps`（例如 `13:8,9:13,13:11`）。和系列賽比分對不起來時不存。
 - 2026-11-30 以前結束的 22 場是事後補的：19 場來自 `seed/maps.json`，3 場重新抓 `/scores`。
 - 地圖名稱來自 Liquipedia（`src/liquipedia.js`），存在 `fixtures.map_names`（例如 `Inferno,Mirage,Ancient`）：
-  - 顯示在：每張地圖比分的卡片、BO1 結果（取代「BO1」字樣）、即時比分（「第 3 張 Ancient 12:9」）、走勢的「每場變化」。
+  - 顯示在：每張地圖比分的卡片、BO1 結果（取代「BO1」字樣）、即時比分（「Map 3 Ancient 12:9」，中英文都寫 Map）、走勢的「每場變化」。
   - 來源是各階段頁面的 MediaWiki API wikitext（`STAGES` 的 `lp`），裡面每場 `{{Match}}` 有每張圖的名稱和上下半場比分。
   - 隊伍在那裡是代碼（nip、navi…），用已結束比賽的每張圖回合比分對到我們的比賽，學到代碼對應哪隊（存在 kv `lp_alias`），之後進行中的比賽也能對上。
   - Worker 每次排程最多抓一個頁面：階段有比賽進行中或 30 小時內結束、還缺名稱時，每頁每 10 分鐘一次；只剩更早的比賽缺名稱時每 6 小時一次（`lpStep`、`lpGap`）。

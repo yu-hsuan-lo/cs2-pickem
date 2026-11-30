@@ -105,7 +105,6 @@
     '點一下看誰贏的話通過機率怎麼變': 'Click to see how each result moves your odds',
     '地圖 {s}': 'Maps {s}',
     '地圖 {n}': 'Map {n}',
-    '第 {k} 張 ': 'Map {k} ',
     '即時比分': 'Live',
     '（{t}）': ' ({t})',
     '：': ': ',

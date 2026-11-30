@@ -494,7 +494,7 @@
     if (!lv) return '';
     const maps = m.bo > 1 ? _t('地圖 {s}', { s: `${lv.s1}:${lv.s2}` }) : '';
     const k = lv.s1 + lv.s2 + 1, name = mapName(m, k);
-    const rounds = lv.r1 + lv.r2 > 0 ? `${m.bo > 1 ? _t('第 {k} 張 ', { k }) : ''}${name ? `${name} ` : ''}${lv.r1}:${lv.r2}` : '';
+    const rounds = lv.r1 + lv.r2 > 0 ? `${m.bo > 1 ? `Map ${k} ` : ''}${name ? `${name} ` : ''}${lv.r1}:${lv.r2}` : '';
     return `${_t('即時比分')}${lv.at ? _t('（{t}）', { t: ago(lv.at) }) : ''}${_t('：')}${[maps, rounds].filter(Boolean).join(_t('，')) || '0:0'}`;
   }
   function liveTitle(m) {
