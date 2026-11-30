@@ -2,37 +2,129 @@
 
 [CS2 作業通過機率](README.md)的開發、部署和維護說明。網站介紹見 [README](README.md)。
 
-網址：https://cs2.majorpickem.workers.dev/（Worker 名稱 `cs2`，Cloudflare 帳號的 workers.dev 子網域 `majorpickem`）。2026-12-01 前是 `cs2-pickem.cs2-pickem.workers.dev`，換子網域後舊網址已失效；舊的 `cs2-pickem` Worker 已刪除，不要再用這個名字部署（會多一個排程同步同一個 D1）。
+## 網址與部署
 
-- **前端**：`public/`，純 HTML/CSS/JS。模擬在瀏覽器的 Web Worker 裡跑（`sim-core.js`）。中英文、深淺色見下方〈語言與主題〉。
-- **後端**：`src/worker.js`，Cloudflare Worker 加 D1 資料庫。它每分鐘跑一次排程，依額度決定這次要不要向 OddsPapi 抓賽程、比分和賠率。
-- **資料來源**：OddsPapi 免費方案，每月 250 次請求，每月 1 號 UTC 00:00 重置。
-  - `/v4/historical-odds` 不算額度，但只能查已結束的比賽，所以拿來補抓收盤賠率。
-  - 程式會依剩下的比賽日自動分配每天的額度。
+- 網站：<https://cs2.majorpickem.workers.dev/>
+- 管理頁：<https://cs2.majorpickem.workers.dev/admin>
+  - 頁尾的 `admin.html` 會自動轉到 `/admin`。
+  - 管理頁不給搜尋引擎收錄（`_headers` 的 `X-Robots-Tag` 和 `robots.txt`）。
+- Cloudflare 上的名稱：
+  - Worker 叫 `cs2`。
+  - 帳號的 workers.dev 子網域是 `majorpickem`。
+  - D1 資料庫叫 `cs2-pickem`。
+- 舊網址 `cs2-pickem.cs2-pickem.workers.dev` 在 2026-12-01 換子網域後已失效，舊的 `cs2-pickem` Worker 也已刪除。
+  - 不要再用 `cs2-pickem` 這個名字部署，否則會多一個排程同步同一個 D1。
+
+部署：
+
+```bash
+git status                                    # 先確認沒有不相關的改動
+npm run deploy                                # 需要先 npx wrangler login
+set -a; . ./.env; set +a; npx wrangler deploy # 或用 .env 裡的 CLOUDFLARE_API_TOKEN（Edit Cloudflare Workers 權限）
+```
+
+部署後，已開著網站的人會看到「網站已更新」，按下就重新載入（見〈資安與流量〉）。
+
+## 架構
+
+- **前端**：`public/`，純 HTML/CSS/JS，沒有框架也不用建置。
+  - 模擬在瀏覽器的 Web Worker 裡跑（`sim-core.js`、`sim-worker.js`）。
+  - 中英文、深淺色見〈語言與主題〉。
+- **後端**：`src/worker.js`，Cloudflare Worker 加 D1 資料庫。
+  - 靜態檔由 Cloudflare 直接送出，不經過 Worker；Worker 只處理 `/api/*` 和 `/logos/*`。
+  - 排程每分鐘跑一次，依額度決定這次要不要向 OddsPapi 抓賽程、比分和賠率。
+- **資料來源**：
+  - OddsPapi 免費方案：每把金鑰每月 250 次請求，每月 1 號 UTC 00:00 重置。`/v4/historical-odds` 不算額度，但只能查已結束的比賽，所以拿來補抓收盤賠率。程式會依剩下的比賽日自動分配每天的額度。
+  - Liquipedia：地圖名稱、卡住比賽的結果、瑞士輪種子，見〈每張地圖比分〉。
+
+| 路徑 | 內容 |
+|---|---|
+| `src/worker.js` | API、每分鐘排程、額度分配；最上面是賽事設定 |
+| `src/oddspapi.js` | 解析 OddsPapi 的賽程、比分、賠率 |
+| `src/liquipedia.js` | 解析 Liquipedia 頁面（地圖名稱、比賽結果、種子） |
+| `src/guard.js` | 流量限制、封鎖、跨站檢查、Turnstile、安全標頭 |
+| `public/index.html`、`app.js`、`style.css` | 主頁 |
+| `public/sim-core.js`、`sim-worker.js` | 模擬引擎，和在背景跑它的 Web Worker |
+| `public/i18n.js` | 語言和深淺色 |
+| `public/admin.html`、`admin.js` | 管理頁 |
+| `public/_headers` | 靜態檔的安全標頭 |
+| `schema.sql` | D1 資料表 |
+| `scripts/` | 補資料、校正、測試用的腳本 |
+| `team_logo/` | 隊伍 logo 的原始圖檔 |
+| `docs/` | README 用的截圖（作業名字換成中性代號） |
+
+不上傳的：`.dev.vars`、`.env`（金鑰）、`seed/`（下載和查到的資料）、`.tools/`（測試用瀏覽器）、`node_modules/`、`.wrangler/`。
+
+D1 資料表（`schema.sql`）：
+
+- `fixtures`：比賽。
+- `entries`：作業，PIN 存雜湊。
+- `logos`：隊伍 logo。
+- `odds_hist`、`live_hist`：走勢圖用的歷史。
+- `guard`：封鎖計數。
+- `api_keys`：管理頁新增的金鑰。
+- `kv`：其他狀態，主要的鍵：
+  - `state`、`state_ver`、`state_cfg`：給前端的快照。
+  - `meta`：同步紀錄、額度、倍率。
+  - `live`：即時比分的抓取紀錄。
+  - `overrides`：管理頁手動填的設定。
+  - `lp`、`lp_alias`、`lp_seeds`：Liquipedia 相關。
 
 ## 常用指令
 
 ```bash
-npm run dev            # 本機測試（http://localhost:8787）
-npm run deploy         # 部署到 Cloudflare
-npm run backfill       # 用本機重新抓已結束比賽的勝負和收盤賠率，產生 seed/seed.sql（會用額度）
+npm run dev                 # 本機測試（http://localhost:8787），可以手動觸發排程
+npm run db:init:local       # 建本機 D1 的資料表；npm run db:seed:local 匯入 seed/seed.sql
 node scripts/test-sim.mjs   # 用 seed 資料測模擬引擎
-node scripts/browser-check.mjs out/ --live --tab s2   # 用無頭 Chromium 開線上網站，截圖並檢查走勢圖（安裝方式見腳本開頭）
+node scripts/browser-check.mjs out/ --live --tab s2 [--lang en] [--theme light]
+                            # 用無頭 Chromium 開線上網站，電腦和手機寬度各截圖，檢查走勢圖和錯誤（安裝方式見腳本開頭）
+node scripts/browser-check.mjs out/ --state state.json [--history history.json]
+                            # 同上，但用本機 public/ 和存下來的 /api/state
 ```
+
+補資料（都會用到額度，金鑰從 `.dev.vars` 讀）：
+
+```bash
+npm run backfill                   # 重新抓已結束比賽的勝負和收盤賠率，產生 seed/seed.sql
+node scripts/backfill-detail.mjs   # 補 BO1 的回合比分（例如 13:6），產生 seed/detail.sql
+node scripts/backfill-history.mjs out.sql [fixtures.json]   # 從校正下載的資料補走勢圖的歷史（不用額度）
+```
+
+產生的 SQL 用 `npx wrangler d1 execute cs2-pickem --remote --file <檔案>` 匯入線上 D1。
 
 ## 密碼與金鑰
 
+| 名稱 | 用途 | 放哪裡 |
+|---|---|---|
+| `ODDSPAPI_KEY`、`ODDSPAPI_KEY_2`…`_10` | OddsPapi 金鑰 | Worker secret |
+| `ADMIN_PASSWORD` | 管理頁密碼 | Worker secret |
+| `LIQUIPEDIA_UA` | 抓 Liquipedia 的 User-Agent，要有聯絡方式；沒設就不抓 | Worker secret |
+| `TURNSTILE_SECRET` | 新增作業的人機驗證 | Worker secret |
+| `TURNSTILE_SITEKEY` | Turnstile 的公開 site key | `wrangler.jsonc` 的 `vars` |
+| `CLOUDFLARE_API_TOKEN` | 部署用 | `.env` |
+
 - 本機的金鑰和密碼放在 `.dev.vars`，這個檔案不會上傳。
-- 線上版的金鑰和密碼要用 `npx wrangler secret put ODDSPAPI_KEY` 和 `npx wrangler secret put ADMIN_PASSWORD` 設定。
-- 可以放多把 OddsPapi 金鑰：`ODDSPAPI_KEY`、`ODDSPAPI_KEY_2`、`ODDSPAPI_KEY_3`…（最多到 `_10`）。
+- Worker secret 用 `npx wrangler secret put <名稱>` 設定，多個可以用 `npx wrangler secret bulk`。
+- OddsPapi 金鑰：
   - 每把的額度會加總，用來分配每天能用的次數。
-  - 金鑰沒有先後順序，平均使用：每次要花額度的請求都用剩餘次數最多的那把，每把保留 2 次不用。不花額度的 `/historical-odds` 也用剩最多的那把。
+  - 金鑰沒有先後順序，平均使用：每次要花額度的請求都用剩餘次數最多的那把，每把保留 2 次不用（`KEY_MARGIN`）。不花額度的 `/historical-odds` 也用剩最多的那把。
   - 管理頁會分別列出每把的用量。
 - 也可以在管理頁的「OddsPapi 金鑰」直接新增金鑰，不用部署：
   - 新增前會先打免費的 `/account` 確認金鑰有效，存在 D1 的 `api_keys` 表。
   - 和 secret 的金鑰一起平均使用，沒有先後。
   - 管理頁只看得到金鑰的前後 4 碼。停用只是標記，隨時可以恢復；secret 的金鑰只能用 wrangler 改。
-- Turnstile（新增作業時的人機驗證）：公開的 site key 放在 `wrangler.jsonc` 的 `vars.TURNSTILE_SITEKEY`，secret 用 `npx wrangler secret put TURNSTILE_SECRET` 設定。兩個都有才會啟用，沒設定時新增作業不做人機驗證。
+- Turnstile 要 site key 和 secret 兩個都有才會啟用，沒設定時新增作業不做人機驗證。
+
+## API
+
+| 路徑 | 說明 |
+|---|---|
+| `GET /api/state` | 賽事、比賽、作業、logo 版本的快照，加上同步狀態和 `cfg`（`build`、Turnstile site key） |
+| `GET /api/history` | 走勢圖用的賠率和即時比分歷史（只有打開走勢圖時才載入） |
+| `POST /api/entries` | 新增作業（要 Turnstile） |
+| `PUT`／`DELETE /api/entries/<id>` | 修改／刪除作業（要 PIN，或管理員密碼） |
+| `GET /logos/<代號>.png` | 隊伍 logo |
+| `/api/admin/*` | 管理頁用，要 `x-admin-password` 標頭 |
 
 ## 語言與主題
 
@@ -40,7 +132,8 @@ node scripts/browser-check.mjs out/ --live --tab s2   # 用無頭 Chromium 開�
 - 程式裡的文字都寫中文，用 `_t('中文 {n}', { n })` 包起來；英文版從 `i18n.js` 的 `EN` 對照表查，查不到就顯示中文。改中文文字時，要一起改 `EN` 裡同一句的 key。
   - 英文是寫給 CS2 玩家看的在地化用語（遊戲內 Pick'Em 的 3-0 / Advance / 0-3、Major Coin 等），不是逐字翻譯。
   - HTML 裡的固定文字用 `data-i18n`、`data-i18n-title`、`data-i18n-aria` 標記。
-  - 伺服器的錯誤訊息是中文，前端用同一張表翻譯（另附 `code` 欄位）。
+  - 伺服器的錯誤訊息是中文，前端用同一張表翻譯（另附 `code` 欄位）。只有管理頁會遇到的錯誤訊息不用翻。
+  - 地圖序號中英文都寫「Map 3」，CS 玩家習慣這樣講。
 - 預設：語言依瀏覽器（中文系統顯示中文，其他顯示英文），主題依系統深淺色。右上角的按鈕可以切換，選擇會存在 localStorage。
 - 管理頁（`data-fixed-lang`）固定中文，只跟著主題。
 - 淺色主題的顏色在 `style.css` 的 `:root[data-theme="light"]`。
@@ -49,18 +142,28 @@ node scripts/browser-check.mjs out/ --live --tab s2   # 用無頭 Chromium 開�
 
 - `src/guard.js`：
   - 每個 IP 每分鐘最多 300 次讀取、20 次寫入（Workers Rate Limiting，各資料中心分開計，所以同時大量送出時會漏掉一些）。
-  - D1 的 `guard` 表記較長的封鎖：同一份作業 PIN 錯 10 次、同一個 IP PIN 錯 30 次、管理員密碼同一個 IP 錯 10 次，都封鎖到那一小時結束；同一個 IP 每小時最多新增 15 份作業。每個階段最多 500 份作業。
-  - 寫入要同源的 JSON 請求（擋 CSRF），請求內容上限 16 KB，管理員密碼用固定時間比對。
+  - D1 的 `guard` 表記較長的封鎖，從第一次失敗起算一小時：
+    - 同一份作業 PIN 錯 10 次。
+    - 同一個 IP PIN 錯 30 次。
+    - 同一個 IP 管理員密碼錯 10 次。
+    - 另外，同一個 IP 每小時最多新增 15 份作業，每個階段最多 500 份作業。
+  - 寫入要同源的 JSON 請求（擋 CSRF），請求內容上限 16 KB（管理頁上傳 logo 除外），管理員密碼用固定時間比對。
   - 測試後要解除封鎖：`DELETE FROM guard;`（排程也會清掉過期的紀錄）。
 - `public/_headers`：靜態檔的 CSP、防嵌入、HSTS 等標頭。Worker 自己的回應（`/api/*`、logo）由 `guard.js` 加標頭。
 - `/api/history` 每個 Worker isolate 會快取到 state 版本變了為止（最多 5 分鐘），省 D1 讀取額度。
-- `/api/state` 回傳 `cfg.build`（前端靜態檔的 ETag 雜湊）。部署新版後，已開著的頁面會跳出「網站已更新」，按下就重新載入。
+- `/api/state` 回傳 `cfg.build`（前端靜態檔 ETag 的雜湊）。部署新版後，已開著的頁面連續兩次更新都看到新的 `build`，才會跳出「網站已更新」，按下就重新載入。
 - `public/og.png` 是分享到 Discord、LINE 等的預覽圖（1200×630）。
-- 管理頁在 `/admin.html`，可以：
-  - 手動補登勝方
-  - 立即同步
-  - 覆寫種子順序和淘汰賽對陣
-  - 刪除作業
+
+## 管理頁
+
+[`/admin`](https://cs2.majorpickem.workers.dev/admin) 用 `ADMIN_PASSWORD` 登入，可以：
+
+- **資料同步**：看額度、倍率、同步紀錄；「立即同步」（會用額度）；「從 Liquipedia 更新」。
+- **OddsPapi 金鑰**：看每把的用量，新增、停用、恢復金鑰。
+- **比賽結果**：手動補登或清除勝方。
+- **種子順序**、**淘汰賽對陣順序**：手動覆寫（選填）。
+- **隊伍 Logo**：上傳或刪除。
+- **作業管理**：刪除作業。
 
 ## 換下一屆 Major
 
@@ -68,7 +171,7 @@ node scripts/browser-check.mjs out/ --live --tab s2   # 用無頭 Chromium 開�
 
 - `TOURNAMENT_ID`：用 `/v4/tournaments?sportId=17` 查 OddsPapi 的賽事 ID。
 - `EVENT`：賽事名稱。
-- `STAGES`：每個階段的日期區間（UTC）。Stage 3 是否全部 BO3 由 `allBo3` 設定。
+- `STAGES`：每個階段的日期區間（UTC）和 Liquipedia 頁面（`lp`）。Stage 3 是否全部 BO3 由 `allBo3` 設定。
 - `EVENT_END` 和 `MATCH_DAYS`：賽事結束時間和比賽日。
 
 硬幣升級的門檻在 `public/app.js` 的 `COIN_TIERS`，每屆可能不同，要對照遊戲內的 Major 頁面確認。目前是 PGL Singapore 2026 的規則：
@@ -76,26 +179,44 @@ node scripts/browser-check.mjs out/ --live --tab s2   # 用無頭 Chromium 開�
 - 總共 11 項挑戰：開通硬幣 1 項，每個瑞士輪階段 2 項，淘汰賽 4 項。
 - 開通後是銅幣，完成 4 項升銀幣，完成 8 項升金幣，11 項全部完成升鑽石幣。
 
+README 裡的賽事名稱和截圖（`docs/`）也要一起換。
+
 ## 每張地圖比分
 
-- BO3、BO5 結束後，點對戰表上的比賽（電腦也可以用鍵盤 Enter）會跳出每張地圖的回合比分，延長賽會標「延長」。
+- BO3、BO5 結束後，點對戰表上的比賽（電腦也可以用鍵盤 Enter 或空白鍵）會跳出每張地圖的回合比分，延長賽會標「延長」。
 - 比分來自 `/v4/scores` 每張圖的 `p1`、`p2`、`p3`…，存在 `fixtures.maps`（例如 `13:8,9:13,13:11`）。和系列賽比分對不起來時不存。
 - 2026-11-30 以前結束的 22 場是事後補的：19 場來自 `seed/maps.json`，3 場重新抓 `/scores`。
 - 地圖名稱來自 Liquipedia（`src/liquipedia.js`），存在 `fixtures.map_names`（例如 `Inferno,Mirage,Ancient`）：
-  - 顯示在：每張地圖比分的卡片、BO1 結果（取代「BO1」字樣）、即時比分（「Map 3 Ancient 12:9」，中英文都寫 Map）、走勢的「每場變化」。
+  - 顯示在：每張地圖比分的卡片、BO1 結果（取代「BO1」字樣）、即時比分（「Map 3 Ancient 12:9」）、走勢的「每場變化」。
   - 來源是各階段頁面的 MediaWiki API wikitext（`STAGES` 的 `lp`），裡面每場 `{{Match}}` 有每張圖的名稱和上下半場比分。
   - 隊伍在那裡是代碼（nip、navi…），用已結束比賽的每張圖回合比分對到我們的比賽，學到代碼對應哪隊（存在 kv `lp_alias`），之後進行中的比賽也能對上。
-  - Worker 每次排程最多抓一個頁面：階段有比賽進行中或 30 小時內結束、還缺名稱時，每頁每 10 分鐘一次；只剩更早的比賽缺名稱時每 6 小時一次（`lpStep`、`lpGap`）。
-  - 排程會在 Cloudflare 隨便挑的機房跑，有些機房的共用對外 IP 偶爾會被 Liquipedia 回 429。失敗後 5 分鐘重試（多半換了機房），連續失敗就加倍等待，最多 40 分鐘（`lpRetry`）。上次抓取時間和連續失敗次數存在 kv `lp`。
-  - 管理頁「從 Liquipedia 更新」會立刻抓所有需要的階段（缺地圖名稱、有比賽進行中、有卡住的結果或缺種子），請求從離管理者最近的機房發出，是排程一直被擋時的備援。紀錄裡括號是發出請求的機房，例如「Stage 2（ORD）」。
-  - 瑞士輪的官方種子順序也從同一頁讀：`{{SwissStandings}}` 每隊的 `tiebreaker` 就是種子排名倒數（16 = 1 號種子），用第 1 輪配對（k 號對 k+8 號）驗證全對才採用（`lpSeeds`），存在 kv `lp_seeds`，放進 state 的 `lpSeeds`。模擬的優先順序：管理頁手動填的 > Liquipedia > 依第 1 輪和實力值推算（`sim-core.js` 的 `seedOrder`）。2026-12-01 驗證 Stage 1、2 都是 8/8 吻合。
   - Stage 3 才加入的隊伍還沒打過比賽，代碼靠尚未開打的對戰學：一邊是已知隊伍時，另一邊就是我們同時段那場的對手（`lpLearnPairs`）。
-  - Liquipedia 的 API 規定：每 2 秒最多 1 次、User-Agent 要有聯絡方式、結果要盡量快取、內容是 CC-BY-SA 要註明出處（頁尾「資料來源」列了 Liquipedia，依使用者要求只放文字，不加連結和授權說明）。User-Agent 放在 Worker secret `LIQUIPEDIA_UA`，沒設就不抓。
+- Worker 每次排程最多抓一個頁面，每頁多久抓一次由 `lpGap` 決定：
+  - 每 10 分鐘（`LP_GAP`）：有比賽進行中、有 30 小時內結束的比賽還缺地圖名稱，或進行中的瑞士輪還沒有官方種子。
+  - 每小時：有比賽卡住沒有結果（見〈已知限制〉）。
+  - 每 6 小時：只剩更早的比賽缺名稱，或更早的階段缺種子。
+- 排程會在 Cloudflare 隨便挑的機房跑，有些機房的共用對外 IP 偶爾會被 Liquipedia 回 429。
+  - 失敗後 5 分鐘重試（多半換了機房），連續失敗就加倍等待，最多 40 分鐘（`lpRetry`）。
+  - 每個階段上次抓取的時間和連續失敗次數存在 kv `lp`。
+- 管理頁「從 Liquipedia 更新」會立刻抓所有需要的階段（缺地圖名稱、有比賽進行中、有卡住的結果或缺種子）。
+  - 請求從離管理者最近的機房發出，是排程一直被擋時的備援。
+  - 紀錄裡括號是發出請求的機房，例如「Stage 2（ORD）」。
+- 瑞士輪的官方種子順序也從同一頁讀：
+  - `{{SwissStandings}}` 每隊的 `tiebreaker` 就是種子排名倒數（16 = 1 號種子）。
+  - 用第 1 輪配對（k 號對 k+8 號）驗證全對才採用（`lpSeeds`），存在 kv `lp_seeds`，放進 state 的 `lpSeeds`。
+  - 模擬的優先順序：管理頁手動填的 > Liquipedia > 依第 1 輪和實力值推算（`sim-core.js` 的 `seedOrder`）。
+  - 2026-12-01 驗證 Stage 1、2 都是 8/8 吻合。
+- Liquipedia 的 API 規定：
+  - 每 2 秒最多 1 次。
+  - 要接受 gzip，不然會回 406。
+  - User-Agent 要有聯絡方式（Worker secret `LIQUIPEDIA_UA`）。
+  - 結果要盡量快取，不能爬 HTML 頁面。
+  - 內容是 CC-BY-SA，要註明出處：頁尾「資料來源」列了 Liquipedia（依使用者要求只放文字，不加連結和授權說明），README 有連結。
 
 ## 進行中比賽的影響
 
 - 看某份作業時，左欄「進行中的比賽」會列出每場進行中的比賽：哪一隊贏的話，這份作業的通過機率會變成多少。點對戰表上進行中的比賽也會跳出同樣的內容。
-- 算法（`public/sim-core.js` 的 `whatIf`）：把這場比賽的勝方分別固定成兩隊，用和主模擬相同的隊伍評分和亂數重新模擬這個階段，每邊 10 萬次（快速那一輪是 1 萬次）。
+- 算法（`public/sim-core.js` 的 `whatIf`）：把這場比賽的勝方分別固定成兩隊，用和主模擬相同的隊伍評分和亂數重新模擬這個階段，每邊 10 萬次（`WHATIF_N`；快速那一輪是 1 萬次）。
 - 兩個數字依目前勝率加權平均，會等於現在的通過機率（差距在模擬誤差內）。
 - 和現在的差距小於兩個標準誤（依這次模擬的次數算）時，只顯示「±大小」，不標 ▲▼，因為方向可能只是誤差。
 - 已經確定過關或出局的作業不會顯示。
@@ -110,8 +231,8 @@ node scripts/browser-check.mjs out/ --live --tab s2   # 用無頭 Chromium 開�
   - 0.8 是 2026-11-30 用 143 場比賽驗證出來的（本屆 Stage 1–2 的 49 場，加上 2026 年其他賽事 94 場，大多是 PGL），做法見下方「校正即時勝率」。0.7 到 1 之間的差距都在誤差範圍內。
 - 更新頻率會依額度自動調整（`src/worker.js` 的 `BASE`、`FLOOR`、`pickSpeed`）：
   - 排程每分鐘跑一次。每次都會估算今天剩下的比賽在各種倍率下要花多少次（`costAt`），選出今天剩下的額度付得起的最高倍率（1 到 25 倍）。
-  - 所有間隔都是基本間隔 ÷ 倍率，但不會低於各自的下限：賽程、比賽中比分、結束後補抓比分最快都是每 2 分鐘。
-  - 只用今天剩餘額度的 70% 來規劃，剩下的留給還沒排出來的下一輪瑞士輪。當天沒用完的會分到之後的比賽日。
+  - 所有間隔都是基本間隔 ÷ 倍率，但不會低於各自的下限：賽程、比賽中比分、結束後補抓比分最快都是每 2 分鐘。每場的即時比分次數上限則乘上倍率。
+  - 只用今天剩餘額度的 70% 來規劃（`PACE_SHARE`），剩下的留給還沒排出來的下一輪瑞士輪。當天沒用完的會分到之後的比賽日。
   - 加金鑰會自動變快；額度不夠時會退回基本頻率。
   - 不計次但比較慢的呼叫仍是每 5 分鐘一次：查額度（`/account`，中間用 Worker 自己發出的次數累加）和收盤賠率（`/historical-odds`）。
   - 管理頁會顯示目前的倍率和間隔。
@@ -132,7 +253,7 @@ node scripts/browser-check.mjs out/ --live --tab s2   # 用無頭 Chromium 開�
   - 重播在瀏覽器裡要一兩秒（手機更久），而且每次資料更新都要重算。算好的最新一份會存在 localStorage：重算期間先顯示上一份，下次打開也能馬上顯示；第一次打開才會看到「計算中」。
   - 卡住、但能從下一輪對戰推斷勝方的比賽，重播時也算打完。
   - 每一步只用當時已知的結果、已排出的對戰、當時最新的賠率和進行中比賽的地圖比分，重新擬合隊伍評分再模擬。
-- 重播用的歷史由 Worker 存在 D1，透過 `/api/history` 提供（只有打開走勢圖時才載入）：
+- 重播用的歷史由 Worker 存在 D1，透過 `/api/history` 提供：
   - `odds_hist`：每次抓到的賠率，以及收盤賠率。
   - `live_hist`：每次抓到的即時比分。
   - `fixtures.true_end`：比賽實際結束的時間。
@@ -142,9 +263,9 @@ node scripts/browser-check.mjs out/ --live --tab s2   # 用無頭 Chromium 開�
 
 ## 隊伍 logo
 
-- logo 存在 D1 資料庫的 `logos` 表，網址是 `/logos/<代號>.png`。
-- 代號的算法：隊名轉小寫，去掉 team、esports、gaming、club，再去掉符號。例如 `Team Vitality` → `vitality`。
-- 21 隊的 logo 取自各隊官網。其他隊伍在管理頁的「隊伍 Logo」區上傳，會自動縮成 128×128 PNG。
+- logo 存在 D1 資料庫的 `logos` 表，網址是 `/logos/<代號>.png?v=<版本>`。換了 logo 版本就會變，所以瀏覽器可以永久快取。
+- 代號的算法：隊名轉小寫，去掉 team、esports、e-sports、gaming、club，再去掉符號。例如 `Team Vitality` → `vitality`。
+- 最早 21 隊的 logo 取自各隊官網，其他隊伍在管理頁的「隊伍 Logo」上傳，會自動縮成 128×128 PNG（上限 300 KB）。
 - 沒有 logo 的隊伍顯示隊名縮寫。
 
 ## 校正即時勝率
