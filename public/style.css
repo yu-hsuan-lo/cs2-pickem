@@ -384,6 +384,9 @@ body.touch-dragging { overscroll-behavior: none; }
 .lb-row { background: linear-gradient(90deg, rgba(240, 160, 48, 0.30) 0 var(--p, 0%), var(--panel2) var(--p, 0%) 100%); }
 .lb-row:hover { background: linear-gradient(90deg, rgba(240, 160, 48, 0.40) 0 var(--p, 0%), var(--row-hover) var(--p, 0%) 100%); }
 .lb-row .lbbar { display: none; }
+/* the light panels need a stronger fill to show the pass chance */
+:root[data-theme="light"] .lb-row { background: linear-gradient(90deg, rgba(240, 150, 30, 0.62) 0 var(--p, 0%), var(--panel2) var(--p, 0%) 100%); }
+:root[data-theme="light"] .lb-row:hover { background: linear-gradient(90deg, rgba(240, 150, 30, 0.75) 0 var(--p, 0%), var(--row-hover) var(--p, 0%) 100%); }
 /* projected (not yet drawn) matchups */
 .mt.proj { opacity: 0.6; outline: 1px dashed rgb(var(--ov) / 0.2); outline-offset: -2px; border-radius: 8px; cursor: help; }
 .mt.proj .badge { filter: saturate(0.7); }
