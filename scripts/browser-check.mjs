@@ -44,7 +44,8 @@ const proxyOpt = (() => { // credentials in the URL have to go separately
 })();
 const browser = await chromium.launch({ chromiumSandbox: false, args: ['--no-sandbox', '--disable-gpu'], ...proxyOpt });
 for (const [name, viewport, touch] of [['desktop', { width: 1400, height: 1000 }, false], ['phone', { width: 390, height: 844 }, true]]) {
-  const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: 2 });
+  // bypassCSP: the site's CSP has no 'unsafe-eval', and Playwright's waitForFunction polls through eval
+  const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: 2, bypassCSP: true });
   await ctx.addInitScript(([l, t]) => {
     try { if (l) localStorage.setItem('lang', l); if (t) localStorage.setItem('theme', t); } catch { /* opaque origin */ }
   }, [lang, theme]);
