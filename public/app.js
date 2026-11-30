@@ -303,8 +303,11 @@
       app.error = null;
       if (j.cfg) { // cfg.build changes when a new front end is deployed; cfg.ts is the Turnstile site key
         app.cfg = j.cfg;
+        // a new build counts once two polls in a row report it (old and new isolates both answer while a deploy rolls out)
         if (!app.build) app.build = j.cfg.build;
-        else if (j.cfg.build && j.cfg.build !== app.build) showUpdate();
+        else if (!j.cfg.build || j.cfg.build === app.build) app.nextBuild = null;
+        else if (app.nextBuild === j.cfg.build) showUpdate();
+        else app.nextBuild = j.cfg.build;
       }
       if (!j.same && j.state) {
         app.state = j.state;
