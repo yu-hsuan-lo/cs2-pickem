@@ -444,6 +444,8 @@
   const hasMaps = (m) => !!(m && m.winner && m.maps && m.maps.includes(','));
   const isLive = (m) => !!(m && !m.winner && m.live);
   const noData = (m) => !!(m && !m.winner && m.noData && m.noData.length);
+  // a stage with a team that has no data yet: its projected matchups would only follow the average-team default
+  const stageNoData = (st) => !!(st && st.teams && st.teams.some((t) => t.rating == null));
   const POP_ATTR = ' tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false"';
   const mapsAttr = (m) => (hasMaps(m)
     ? ` data-maps="${esc(m.maps)}" data-names="${esc(m.mapNames || '')}" data-a="${esc(m.a)}" data-b="${esc(m.b)}" data-score="${esc(m.score || '')}"${POP_ATTR}`
@@ -624,7 +626,7 @@
           let rows = ms.map((m) => matchHtml(m)).join('');
           // Empty slots: fill with the most likely simulated matchups that don't reuse a team already in this pool.
           const used = new Set(ms.flatMap((m) => [m.a, m.b]));
-          const alts = ((st.proj && st.proj[key]) || []).filter((x) => !used.has(x.a) && !used.has(x.b));
+          const alts = stageNoData(st) ? [] : ((st.proj && st.proj[key]) || []).filter((x) => !used.has(x.a) && !used.has(x.b));
           for (let i = ms.length; i < it.n; i++) {
             const pick = alts.find((x) => !used.has(x.a) && !used.has(x.b));
             if (pick) { used.add(pick.a); used.add(pick.b); rows += projHtml(pick, alts); } else rows += matchHtml(null);
@@ -690,14 +692,14 @@
     const chInf = champ && mode !== 'actual' ? info[`ch|${champ}`] : null;
     const chMark = chInf ? (chInf.state === 'hit' ? '<i class="mark ok">✓</i>' : chInf.state === 'miss' ? '<i class="mark bad">✕</i>' : '') : '';
     // In "actual" mode, matchups that are not decided yet show the most likely simulated pairing.
-    const proj = st.proj || {};
+    const proj = stageNoData(st) ? {} : st.proj || {};
     const card = (x, kind, slot, list) => (mode === 'actual' && !(x.a && x.b) && list && list[0]
       ? poProjCard(list[0], list)
       : poCard(x, kind, slot, picked(kind, slot), editing, info, T));
     let champHtml;
     if (champ) {
       champHtml = `${chMark}${badge(champ, 'huge')}<div class="pn">${esc(champ)}${champPred ? ` <small class="muted">${_t('（預測）')}</small>` : ''}</div>`;
-    } else if (mode === 'actual' && st.teams.length) {
+    } else if (mode === 'actual' && st.teams.length && !stageNoData(st)) {
       const fav = st.teams.slice().sort((a, b) => b.pChamp - a.pChamp)[0];
       champHtml = `<div class="proj-champ">${badge(fav.name, 'huge')}</div><div class="pn">${_t('待定')} <small class="muted">· ${_t('最可能 {t} {p}', { t: esc(fav.name), p: pct(fav.pChamp, 0) })}</small></div>`;
     } else {

@@ -44,7 +44,7 @@ CS2 Major 觀眾通行證的「賽事競猜挑戰」（Pick'Em）作業，到底
 - 這是玩家自己做的非官方網站，和 Valve、PGL 沒有關係。
 - 機率是模型估計，不是保證。賠率只用來估算勝率，網站不涉及任何下注。
 - 這裡的作業只是方便追蹤，不會同步到遊戲裡。請輸入你在遊戲內實際填的作業。
-- 這屆還沒打過比賽的隊伍（例如 Stage 3 才加入的）在開盤前沒有資料，對戰會顯示「無資料」，這段期間的通過機率參考價值比較低。
+- 這屆還沒打過比賽的隊伍（例如 Stage 3 才加入的）在開盤前沒有資料，對戰會顯示「無資料」，也不顯示可能的對戰組合；這段期間的通過機率參考價值比較低。
 
 ### 資料來源
 
@@ -97,7 +97,7 @@ Now tracking: **PGL Major Singapore 2026**.
 - This is an unofficial fan project, not affiliated with Valve or PGL.
 - The odds are model estimates, not guarantees. Bookmaker prices are only used to estimate win chances; there's no betting here.
 - Picks entered here are for tracking only and don't sync with the game. Enter the picks you actually locked in-game.
-- Teams that haven't played at this Major yet (like the Stage 3 invites) have no data until their odds are out. Their matches show "No data", and the odds in the meantime are rough.
+- Teams that haven't played at this Major yet (like the Stage 3 invites) have no data until their odds are out. Their matches show "No data", projected matchups are hidden, and the odds in the meantime are rough.
 
 ### Data
 
