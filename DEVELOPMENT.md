@@ -69,6 +69,7 @@ D1 資料表（`schema.sql`）：
   - `live`：即時比分的抓取紀錄。
   - `overrides`：管理頁手動填的設定。
   - `lp`、`lp_alias`、`lp_seeds`：Liquipedia 相關。
+  - `keys_off`：停用中的 Worker secret 金鑰（只記前 8 碼）。
 
 ## 常用指令
 
@@ -112,7 +113,12 @@ node scripts/backfill-history.mjs out.sql [fixtures.json]   # 從校正下載的
 - 也可以在管理頁的「OddsPapi 金鑰」直接新增金鑰，不用部署：
   - 新增前會先打免費的 `/account` 確認金鑰有效，存在 D1 的 `api_keys` 表。
   - 和 secret 的金鑰一起平均使用，沒有先後。
-  - 管理頁只看得到金鑰的前後 4 碼。停用只是標記，隨時可以恢復；secret 的金鑰只能用 wrangler 改。
+  - 管理頁只看得到金鑰的前後 4 碼。
+- 每把金鑰都可以在管理頁停用，包括 Worker secret。停用只是標記，隨時可以恢復：
+  - 管理頁新增的金鑰：記在 `api_keys.removed_at`。
+  - Worker secret 的金鑰：前 8 碼記在 kv `keys_off`，不會把 secret 本身複製進 D1。要真正移除或更換 secret，還是要用 wrangler。
+  - 停用的金鑰不再發請求，額度也不算進每天的分配。
+  - 至少要留一把在使用中，不然排程完全抓不到資料。
 - Turnstile 要 site key 和 secret 兩個都有才會啟用，沒設定時新增作業不做人機驗證。
 
 ## API
@@ -159,7 +165,7 @@ node scripts/backfill-history.mjs out.sql [fixtures.json]   # 從校正下載的
 [`/admin`](https://cs2.majorpickem.workers.dev/admin) 用 `ADMIN_PASSWORD` 登入，可以：
 
 - **資料同步**：看額度、倍率、同步紀錄；「立即同步」（會用額度）；「從 Liquipedia 更新」。
-- **OddsPapi 金鑰**：看每把的用量，新增、停用、恢復金鑰。
+- **OddsPapi 金鑰**：看每把的用量，新增金鑰，停用或恢復任何一把（包括 Worker secret）。
 - **比賽結果**：手動補登或清除勝方。
 - **種子順序**、**淘汰賽對陣順序**：手動覆寫（選填）。
 - **隊伍 Logo**：上傳或刪除。

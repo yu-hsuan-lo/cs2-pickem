@@ -57,8 +57,9 @@
     try {
       const k = await call('/api/admin/keys');
       const used = (x) => (x.limit != null ? ` · 已用 ${x.used}/${x.limit}，剩 ${x.limit - x.used}` : ' · 額度下次排程時查詢');
-      const on = (x) => `<div class="fx"><span class="teams"><code>${esc(x.shown)}</code> <small class="muted">${x.src === 'secret' ? 'Worker secret' : '管理頁新增'}${used(x)}</small></span>${x.src === 'admin' ? `<button class="btn danger" data-keyoff="${esc(x.id)}" data-shown="${esc(x.shown)}">停用</button>` : ''}</div>`;
-      const off = (x) => `<div class="fx"><span class="teams"><code>${esc(x.shown)}</code> <small class="muted">已停用 · ${fmt(x.at)}</small></span><button class="btn" data-keyon="${esc(x.id)}">恢復</button></div>`;
+      const src = (x) => (x.src === 'secret' ? 'Worker secret' : '管理頁新增');
+      const on = (x) => `<div class="fx"><span class="teams"><code>${esc(x.shown)}</code> <small class="muted">${src(x)}${used(x)}</small></span><button class="btn danger" data-keyoff="${esc(x.id)}" data-shown="${esc(x.shown)}">停用</button></div>`;
+      const off = (x) => `<div class="fx"><span class="teams"><code>${esc(x.shown)}</code> <small class="muted">${src(x)} · 已停用 · ${fmt(x.at)}</small></span><button class="btn" data-keyon="${esc(x.id)}">恢復</button></div>`;
       $('#keys').innerHTML = k.keys.map(on).join('') + k.removed.map(off).join('');
     } catch (e) {
       $('#keys').textContent = e.message;

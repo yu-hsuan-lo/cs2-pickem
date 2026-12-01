@@ -386,16 +386,21 @@ async function deleteEntry(req, env, id) {
 // API keys: the Worker secrets ODDSPAPI_KEY, ODDSPAPI_KEY_2, … (up to _10) and the keys added on the admin page
 // (table api_keys). Their monthly quotas are pooled for the daily allowance, and no key is ranked above another: each
 // billable request goes to the key with the most requests left (see spend() in sync), so they all run down evenly.
+// Any key can be switched off on the admin page: an added key gets api_keys.removed_at, a secret gets its tag in
+// kv 'keys_off' ({tag: when}; only the tag, so the secret itself is never copied into D1).
 const secretKeys = (env) =>
   [env.ODDSPAPI_KEY, ...Array.from({ length: 9 }, (_, i) => env[`ODDSPAPI_KEY_${i + 2}`])].filter(Boolean);
+const keysOff = (env) => kvGet(env, 'keys_off', {});
 async function apiKeys(env) {
   const secrets = secretKeys(env);
   let added = [];
+  let off = {};
   try {
     added = (await env.DB.prepare('SELECT k FROM api_keys WHERE removed_at IS NULL ORDER BY added_at').all()).results
       .map((r) => r.k).filter((k) => !secrets.includes(k));
+    off = await keysOff(env);
   } catch (e) { console.error('api_keys', e); }
-  return [...secrets, ...added];
+  return [...secrets.filter((k) => !off[keyTag(k)]), ...added];
 }
 const keyTag = (k) => k.slice(0, 8); // meta.keys is keyed by this
 const keyShown = (k) => `${k.slice(0, 4)}…${k.slice(-4)}`; // never send a whole key to the admin page
@@ -796,22 +801,28 @@ async function adminRoute(req, env, path) {
   }
   if (path === '/api/admin/keys' && req.method === 'GET') {
     const meta = await kvGet(env, 'meta', {});
-    const secrets = new Set(secretKeys(env));
-    const removed = (await env.DB.prepare('SELECT k, removed_at FROM api_keys WHERE removed_at IS NOT NULL ORDER BY added_at').all()).results;
+    const secrets = secretKeys(env);
+    const off = await keysOff(env);
+    const removed = (await env.DB.prepare('SELECT k, removed_at FROM api_keys WHERE removed_at IS NOT NULL ORDER BY added_at').all()).results
+      .filter((r) => !secrets.includes(r.k));
     const q = (k) => (meta.keys && meta.keys[keyTag(k)]) || {};
     return json({
-      keys: (await apiKeys(env)).map((k) => ({ id: keyTag(k), shown: keyShown(k), src: secrets.has(k) ? 'secret' : 'admin', used: q(k).used, limit: q(k).limit })),
-      removed: removed.map((r) => ({ id: keyTag(r.k), shown: keyShown(r.k), at: r.removed_at })),
+      keys: (await apiKeys(env)).map((k) => ({ id: keyTag(k), shown: keyShown(k), src: secrets.includes(k) ? 'secret' : 'admin', used: q(k).used, limit: q(k).limit })),
+      removed: [
+        ...secrets.filter((k) => off[keyTag(k)]).map((k) => ({ id: keyTag(k), shown: keyShown(k), src: 'secret', at: off[keyTag(k)] })),
+        ...removed.map((r) => ({ id: keyTag(r.k), shown: keyShown(r.k), src: 'admin', at: r.removed_at })),
+      ],
     });
   }
   if (path === '/api/admin/keys' && req.method === 'POST') {
     // {add: key} checks the key with OddsPapi's free /account call first; {remove: id} / {restore: id} only switch
-    // an admin-added key off or on again, so a key is never lost (the Worker secrets are changed with wrangler).
+    // a key off or on again, so a key is never lost: an added key in api_keys, a Worker secret in kv 'keys_off'.
     const b = await readJson(req);
     if (!b) return fail(400, '格式錯誤');
     if (typeof b.add === 'string') {
       const k = b.add.trim().toLowerCase();
       if (!KEY_RE.test(k)) return fail(400, '金鑰格式不對，應該像 xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx');
+      if (secretKeys(env).includes(k) && (await keysOff(env))[keyTag(k)]) return fail(409, '這把金鑰已經設定成 Worker secret，目前停用中，按「恢復」就能再用');
       if ((await apiKeys(env)).includes(k)) return fail(409, '這把金鑰已經在使用中');
       const acct = await api(k, '/account', {});
       const subs = acct.status === 200 && acct.json ? acct.json.subscriptions || [] : [];
@@ -823,9 +834,18 @@ async function adminRoute(req, env, path) {
     }
     const id = typeof b.remove === 'string' ? b.remove : typeof b.restore === 'string' ? b.restore : '';
     if (!/^[0-9a-f]{8}$/.test(id)) return fail(400, '格式錯誤');
+    // without any key the sync stops altogether, so the last one in use stays on
+    if (b.remove && (await apiKeys(env)).filter((k) => keyTag(k) !== id).length === 0) return fail(409, '至少要留一把金鑰在使用中');
+    if (secretKeys(env).some((k) => keyTag(k) === id)) {
+      const off = await keysOff(env);
+      if (!b.remove === !off[id]) return fail(404, b.remove ? '這把金鑰已經停用了' : '這把金鑰沒有停用');
+      if (b.remove) off[id] = iso(Date.now()); else delete off[id];
+      await kvSet(env, 'keys_off', off);
+      return json({ ok: true });
+    }
     const r = await env.DB.prepare(`UPDATE api_keys SET removed_at = ? WHERE substr(k, 1, 8) = ? AND removed_at IS ${b.remove ? 'NULL' : 'NOT NULL'}`)
       .bind(b.remove ? iso(Date.now()) : null, id).run();
-    if (!r.meta.changes) return fail(404, '找不到這把金鑰（Worker secret 的金鑰要用 wrangler 改）');
+    if (!r.meta.changes) return fail(404, '找不到這把金鑰');
     return json({ ok: true });
   }
   if (path === '/api/admin/result' && req.method === 'POST') {
