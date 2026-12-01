@@ -35,8 +35,9 @@ export function parseScores(json) {
 }
 
 /**
- * Live state from a /v4/scores response: maps won so far {s1, s2} and the round score {r1, r2} of the map in
- * progress (period p<s1+s2+1>; 0:0 between maps). `at` is the newest update time in the response. Null if unusable.
+ * Live state from a /v4/scores response: maps won so far {s1, s2}, the round score {r1, r2} of the map in progress
+ * (period p<s1+s2+1>; 0:0 between maps) and `maps`, the round scores of the maps already played ("13:9,11:13"; null
+ * unless every one of them is there and they add up to s1:s2). `at` is the newest update time. Null if unusable.
  */
 export function parseLive(json) {
   const per = json && json.scores && json.scores.periods;
@@ -47,8 +48,16 @@ export function parseLive(json) {
   const cur = per[`p${s1 + s2 + 1}`];
   let r1 = cur ? n(cur.participant1Score) : null, r2 = cur ? n(cur.participant2Score) : null;
   if (r1 == null || r2 == null) { r1 = 0; r2 = 0; }
+  const done = [];
+  for (let i = 1; i <= s1 + s2; i++) {
+    const p = per[`p${i}`];
+    const a = p ? n(p.participant1Score) : null, b = p ? n(p.participant2Score) : null;
+    if (a == null || b == null || a === b) { done.length = 0; break; }
+    done.push([a, b]);
+  }
+  const maps = done.length && done.filter(([a, b]) => a > b).length === s1 ? done.map(([a, b]) => `${a}:${b}`).join(',') : null;
   const times = Object.values(per).map((p) => p && p.updatedAt).filter(Boolean).sort();
-  return { s1, s2, r1, r2, at: times.length ? times[times.length - 1] : null };
+  return { s1, s2, r1, r2, maps, at: times.length ? times[times.length - 1] : null };
 }
 
 /** A score is final when the fixture says finished, or the match started long enough ago that no series can still be running. */

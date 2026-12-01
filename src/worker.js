@@ -190,7 +190,7 @@ async function rebuildState(env) {
   const v = (ver || 0) + 1;
   const liveOf = (f) => {
     const l = !f.winner && live && live[f.id];
-    return l && l.s1 != null ? { s1: l.s1, s2: l.s2, r1: l.r1, r2: l.r2, at: l.at } : null;
+    return l && l.s1 != null ? { s1: l.s1, s2: l.s2, r1: l.r1, r2: l.r2, maps: l.maps || null, at: l.at } : null;
   };
   const state = {
     v,
@@ -712,7 +712,7 @@ async function sync(env, { force = false } = {}) {
     const r = await api(key, '/scores', { fixtureId: f.id });
     const lv = r.status === 200 ? parseLive(r.json) : null;
     const prev = liveMap[f.id] || {};
-    liveMap[f.id] = Object.assign(lv ? { ...lv } : { s1: prev.s1 ?? null, s2: prev.s2, r1: prev.r1, r2: prev.r2, at: prev.at }, { tried: iso(now), n: (prev.n || 0) + 1 });
+    liveMap[f.id] = Object.assign(lv ? { ...lv } : { s1: prev.s1 ?? null, s2: prev.s2, r1: prev.r1, r2: prev.r2, maps: prev.maps ?? null, at: prev.at }, { tried: iso(now), n: (prev.n || 0) + 1 });
     liveDirty = true;
     if (lv) {
       changed = true;

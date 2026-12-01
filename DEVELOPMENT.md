@@ -190,7 +190,7 @@ README 裡的賽事名稱和截圖（`docs/`）也要一起換。
 
 ## 每張地圖比分
 
-- BO3、BO5 結束後，點對戰表上的比賽（電腦也可以用鍵盤 Enter 或空白鍵）會跳出每張地圖的回合比分，延長賽會標「延長」。
+- BO3、BO5 結束後，點對戰表上的比賽（電腦也可以用鍵盤 Enter 或空白鍵）會跳出每張地圖的回合比分，加時的地圖會標「加時」。
 - 比分來自 `/v4/scores` 每張圖的 `p1`、`p2`、`p3`…，存在 `fixtures.maps`（例如 `13:8,9:13,13:11`）。和系列賽比分對不起來時不存。
 - 2026-11-30 以前結束的 22 場是事後補的：19 場來自 `seed/maps.json`，3 場重新抓 `/scores`。
 - 地圖名稱來自 Liquipedia（`src/liquipedia.js`），存在 `fixtures.map_names`（例如 `Inferno,Mirage,Ancient`）：

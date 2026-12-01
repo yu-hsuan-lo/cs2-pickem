@@ -488,14 +488,22 @@
 
   // Name of the k-th map (1-based) of a match, from Liquipedia, or ''
   const mapName = (m, k) => ((m && m.mapNames) || '').split(',')[k - 1] || '';
-  // Live score of a match in progress: maps won, then the round score of the map being played (and its name).
+  // Live score of a match in progress: maps won, each map already played (name and round score), then the round
+  // score of the map being played (and its name).
   function liveLine(m) {
     const lv = m.live;
     if (!lv) return '';
     const maps = m.bo > 1 ? _t('地圖 {s}', { s: `${lv.s1}:${lv.s2}` }) : '';
+    const scores = lv.maps ? lv.maps.split(',') : [];
+    const played = m.bo > 1 ? Array.from({ length: lv.s1 + lv.s2 }, (_, i) => {
+      const nm = mapName(m, i + 1);
+      return scores[i] || nm ? `Map ${i + 1}${nm ? ` ${nm}` : ''}${scores[i] ? ` ${scores[i]}` : ''}` : '';
+    }) : [];
     const k = lv.s1 + lv.s2 + 1, name = mapName(m, k);
     const rounds = lv.r1 + lv.r2 > 0 ? `${m.bo > 1 ? `Map ${k} ` : ''}${name ? `${name} ` : ''}${lv.r1}:${lv.r2}` : '';
-    return `${_t('即時比分')}${lv.at ? _t('（{t}）', { t: ago(lv.at) }) : ''}${_t('：')}${[maps, rounds].filter(Boolean).join(_t('，')) || '0:0'}`;
+    // no line break inside one part ("Map 1 Anubis 13:9"), only between parts
+    const parts = [maps, ...played, rounds].filter(Boolean).map((s) => s.replace(/ /g, ' '));
+    return `${_t('即時比分')}${lv.at ? _t('（{t}）', { t: ago(lv.at) }) : ''}${_t('：')}${parts.join(_t('，')) || '0:0'}`;
   }
   function liveTitle(m) {
     if (!m.live) return '';
@@ -1292,7 +1300,7 @@
     const rows = d.maps.split(',').map((x, i) => {
       const [r1, r2] = x.split(':').map(Number);
       const label = names[i] ? `<span class="mp-n" title="${_t('地圖 {n}', { n: i + 1 })}">${esc(names[i])}</span>` : `<span class="mp-n">${_t('地圖 {n}', { n: i + 1 })}</span>`;
-      return `<div class="mp-r">${label}<b class="${r1 > r2 ? 'w' : ''}">${r1}</b><i>:</i><b class="${r2 > r1 ? 'w' : ''}">${r2}</b><span class="mp-ot">${Math.max(r1, r2) > 13 ? _t('延長') : ''}</span></div>`;
+      return `<div class="mp-r">${label}<b class="${r1 > r2 ? 'w' : ''}">${r1}</b><i>:</i><b class="${r2 > r1 ? 'w' : ''}">${r2}</b><span class="mp-ot">${Math.max(r1, r2) > 13 ? _t('加時') : ''}</span></div>`;
     }).join('');
     const el = document.createElement('div');
     el.className = 'maps-pop';

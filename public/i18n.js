@@ -111,7 +111,7 @@
     '，': ', ',
     '（賽前 {a}% : {b}%）': ' (pre-match {a}% : {b}%)',
     '依比分修正 {a}% : {b}%': 'Adjusted for the score: {a}% : {b}%',
-    '延長': 'OT',
+    '加時': 'OT',
     '{a} vs {b} 每張地圖比分': '{a} vs {b} map scores',
 
     // projected matchups and playoffs
