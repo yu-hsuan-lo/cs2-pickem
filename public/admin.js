@@ -50,7 +50,7 @@
     $('#log').textContent = (meta.log || []).map((l) => `${fmt(l.t)}  ${l.ep.padEnd(9)} ${String(l.st).padEnd(4)} ${l.note || ''}`).join('\n') || '還沒有紀錄';
   }
 
-  // OddsPapi keys, all spent evenly (only their first and last 4 characters ever reach this page)
+  // OddsPapi keys: the admin-page ones are spent first, then the secrets (only their first and last 4 characters ever reach this page)
   async function loadKeys() {
     try {
       const k = await call('/api/admin/keys');

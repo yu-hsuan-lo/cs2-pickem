@@ -384,8 +384,9 @@ async function deleteEntry(req, env, id) {
 
 // ---------- OddsPapi ----------
 // API keys: the Worker secrets ODDSPAPI_KEY, ODDSPAPI_KEY_2, … (up to _10) and the keys added on the admin page
-// (table api_keys). Their monthly quotas are pooled for the daily allowance, and no key is ranked above another: each
-// billable request goes to the key with the most requests left (see spend() in sync), so they all run down evenly.
+// (table api_keys). Their monthly quotas are pooled for the daily allowance. Billable requests use the admin-page keys
+// first and the secrets once those are spent; within each group the key with the most requests left (see spend() in
+// sync), so the keys of a group run down evenly.
 // Any key can be switched off on the admin page: an added key gets api_keys.removed_at, a secret gets its tag in
 // kv 'keys_off' ({tag: when}; only the tag, so the secret itself is never copied into D1).
 const secretKeys = (env) =>
@@ -574,16 +575,21 @@ async function sync(env, { force = false } = {}) {
   let budget = force ? usable : Math.max(0, Math.min(usable, allowance - usedToday));
   // Returns the key to bill the next request to (the one with the most requests left, so every key runs down
   // evenly), or null when today's budget is spent.
-  const mostLeft = (arr) => arr.reduce((best, n, k) => (n > 0 && (best < 0 || n > arr[best]) ? k : best), -1);
+  // Keys added on the admin page go first: the next request uses the one of them with the most left (so they run
+  // down evenly), and the Worker secrets only take over, again most-left first, once every added key is spent.
+  const secretSet = new Set(secretKeys(env));
+  const tier = keys.map((k) => (secretSet.has(k) ? 1 : 0));
+  const pickKey = (arr) => arr.reduce((best, n, k) => (n > 0
+    && (best < 0 || tier[k] < tier[best] || (tier[k] === tier[best] && n > arr[best])) ? k : best), -1);
   const spend = () => {
-    const i = mostLeft(left);
+    const i = pickKey(left);
     if (budget <= 0 || i < 0) return null;
     budget--; left[i]--;
     quotas[i].used++; // until the next /account check (quotas[i] is meta.keys[tag])
     return keys[i];
   };
-  // unmetered calls (historical odds) also go to the key with the most quota left, in case a used-up key is refused
-  const freeKey = keys[Math.max(0, mostLeft(quotas.map((q) => q.limit - q.used)))];
+  // unmetered calls (historical odds) follow the same order, among keys with quota left, in case a used-up key is refused
+  const freeKey = keys[Math.max(0, pickKey(quotas.map((q) => q.limit - q.used)))];
 
   const fixtures = (await env.DB.prepare('SELECT * FROM fixtures').all()).results;
   const byId = new Map(fixtures.map((f) => [f.id, f]));

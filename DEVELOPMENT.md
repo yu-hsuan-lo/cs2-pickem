@@ -108,11 +108,12 @@ node scripts/backfill-history.mjs out.sql [fixtures.json]   # 從校正下載的
 - Worker secret 用 `npx wrangler secret put <名稱>` 設定，多個可以用 `npx wrangler secret bulk`。
 - OddsPapi 金鑰：
   - 每把的額度會加總，用來分配每天能用的次數。
-  - 金鑰沒有先後順序，平均使用：每次要花額度的請求都用剩餘次數最多的那把，每把保留 2 次不用（`KEY_MARGIN`）。不花額度的 `/historical-odds` 也用剩最多的那把。
+  - 先用管理頁新增的金鑰，全部用完才用 Worker secret（`spend()` 的 `pickKey`）。同一組裡每次要花額度的請求都用剩餘次數最多的那把，所以同組的金鑰平均用完。每把保留 2 次不用（`KEY_MARGIN`）。
+  - 不花額度的 `/historical-odds` 也照同樣的順序，挑還有額度的金鑰。
   - 管理頁會分別列出每把的用量。
 - 也可以在管理頁的「OddsPapi 金鑰」直接新增金鑰，不用部署：
   - 新增前會先打免費的 `/account` 確認金鑰有效，存在 D1 的 `api_keys` 表。
-  - 和 secret 的金鑰一起平均使用，沒有先後。
+  - 比 secret 的金鑰先用（見上一點）。
   - 管理頁只看得到金鑰的前後 4 碼。
 - 每把金鑰都可以在管理頁停用，包括 Worker secret。停用只是標記，隨時可以恢復：
   - 管理頁新增的金鑰：記在 `api_keys.removed_at`。

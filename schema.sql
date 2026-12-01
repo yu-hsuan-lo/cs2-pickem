@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS guard (
   until INTEGER NOT NULL
 );
 
--- OddsPapi keys added on the admin page (spent evenly with the secrets ODDSPAPI_KEY…: each request uses the key with the most left)
+-- OddsPapi keys added on the admin page (spent before the secrets ODDSPAPI_KEY…; within each group each request uses the key with the most left)
 CREATE TABLE IF NOT EXISTS api_keys (
   k TEXT PRIMARY KEY,
   added_at TEXT NOT NULL,
