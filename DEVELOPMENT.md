@@ -50,7 +50,7 @@ set -a; . ./.env; set +a; npx wrangler deploy # 或用 .env 裡的 CLOUDFLARE_AP
 | `public/_headers` | 靜態檔的安全標頭 |
 | `schema.sql` | D1 資料表 |
 | `scripts/` | 補資料、校正、測試用的腳本 |
-| `team_logo/` | 隊伍 logo 的原始圖檔 |
+| `team_logo/` | 所有隊伍 logo 的完整備份（和 D1 相同），見〈隊伍 logo〉 |
 | `docs/` | README 用的截圖（作業名字換成中性代號） |
 
 不上傳的：`.dev.vars`、`.env`（金鑰）、`seed/`（下載和查到的資料）、`.tools/`（測試用瀏覽器）、`node_modules/`、`.wrangler/`。
@@ -263,9 +263,20 @@ README 裡的賽事名稱和截圖（`docs/`）也要一起換。
 
 ## 隊伍 logo
 
-- logo 存在 D1 資料庫的 `logos` 表，網址是 `/logos/<代號>.png?v=<版本>`。換了 logo 版本就會變，所以瀏覽器可以永久快取。
+- 網站用的是 D1 資料庫的 `logos` 表，網址是 `/logos/<代號>.png?v=<版本>`。換了 logo 版本就會變，所以瀏覽器可以永久快取。
+- repo 的 `team_logo/<代號>.png` 是 D1 的完整備份，內容一模一樣。兩邊都統一是 128×128 PNG，用隊伍代號命名。
 - 代號的算法：隊名轉小寫，去掉 team、esports、e-sports、gaming、club，再去掉符號。例如 `Team Vitality` → `vitality`。
-- 最早 21 隊的 logo 取自各隊官網，其他隊伍在管理頁的「隊伍 Logo」上傳，會自動縮成 128×128 PNG（上限 300 KB）。
+- 新增或換 logo：在管理頁的「隊伍 Logo」上傳，任何圖片都會自動縮成 128×128 PNG（上限 300 KB）。上傳後要匯出，備份才會同步：
+
+  ```bash
+  node scripts/logos.mjs export          # D1 → team_logo/（以 D1 為準，D1 已經刪掉的也會從資料夾刪掉）
+  node scripts/logos.mjs check           # 比對 team_logo/ 和 D1，不改任何東西
+  node scripts/logos.mjs import [代號…]   # team_logo/ → D1，只上傳和 D1 不同的檔案（要 .dev.vars 的 ADMIN_PASSWORD）
+  ```
+
+  - 腳本透過網站本身的 API 讀寫，和管理頁一樣。`import` 只收 128×128 PNG，每次上傳間隔 3.5 秒，避免超過每分鐘 20 次寫入的限制。
+  - 加 `--base http://localhost:8787` 可以改對本機的 `npm run dev`；在沙盒裡要加 `NODE_USE_ENV_PROXY=1`。
+- 最早 21 隊的 logo 取自各隊官網，其他的在管理頁上傳。2026-12-01 起 `team_logo/` 改成存 D1 的 32 個 logo；之前那些檔名亂碼、格式混雜的原始檔，還可以從 git 歷史找到。
 - 沒有 logo 的隊伍顯示隊名縮寫。
 
 ## 校正即時勝率
