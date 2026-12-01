@@ -750,7 +750,7 @@
     const n = (d.qf || []).filter(Boolean).length + (d.sf || []).filter(Boolean).length + (d.ch ? 1 : 0);
     return `<ul class="challenges">
       ${li(n === 7 ? 'ok' : 'todo', _t('填完全部 7 個預測'), `${n} / 7`)}
-      ${li(r ? poChallenge(r, 'qf', 2) || '' : '', _t('八強猜中 2 個'), '', r ? pct(r.pQF, 0) : '')}
+      ${li(r ? poChallenge(r, 'qf', 2) || '' : '', _t('八強猜中 2 個'), r ? '' : _t('選完後開始計算'), r ? pct(r.pQF, 0) : '')}
       ${li(r ? poChallenge(r, 'sf', 1) || '' : '', _t('四強猜中 1 個'), '', r ? pct(r.pSF, 0) : '')}
       ${li(r ? poChallenge(r, 'ch', 1) || '' : '', _t('猜中冠軍'), '', r ? pct(r.pCH, 0) : '')}
     </ul>`;
@@ -999,11 +999,13 @@
     else head = `<div class="who"><span class="nm">${_t('還沒有人填作業')}</span></div>`;
     let body = '';
     if (view.kind !== 'none') {
-      const r = view.r;
+      // a draft that is not complete yet only gets each pick's own chance (on the bracket), not the whole entry's
+      const partial = view.kind === 'draft' && draftCount(cfg.type, view.picks) < (cfg.type === 'swiss' ? 10 : 7);
+      const r = partial ? null : view.r;
       const cert = certainty(r, cfg.type);
       const p = r ? r.pPass : null;
       body = `<div class="bigp"><span>${cfg.type === 'swiss' ? _t('通過機率') : _t('三關全過機率')}</span><b>${passPct(p, cert)}</b></div>
-        <div class="bar"><i style="width:${p == null ? 0 : (p * 100).toFixed(1)}%"></i></div>${challengesHtml(cfg.type, view)}`;
+        <div class="bar"><i style="width:${p == null ? 0 : (p * 100).toFixed(1)}%"></i></div>${challengesHtml(cfg.type, partial ? { ...view, r: null } : view)}`;
     } else {
       body = `<button class="btn primary block" style="margin-top:12px" data-act="new">${_t('＋ 填寫我的作業')}</button>`;
     }
