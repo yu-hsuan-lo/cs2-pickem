@@ -18,6 +18,8 @@ const STAGES = [
   { id: 'po', name: '淘汰賽', type: 'playoffs', from: '2026-12-08T00:00:00.000Z', to: '2026-12-15T00:00:00.000Z', lp: 'PGL/2026/Singapore/Playoffs' },
 ];
 const EVENT_END = Date.parse('2026-12-14T00:00:00Z');
+// matches announced after each round, as running totals per stage type (see partialRound in sync)
+const ROUND_TOTALS = { swiss: [8, 16, 24, 30, 33], playoffs: [4, 6, 7] };
 const MATCH_DAYS = [
   '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30',
   '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06',
@@ -603,7 +605,13 @@ async function sync(env, { force = false } = {}) {
   const unresolved = fixtures.filter((f) => f.status !== 3 && !f.winner && startMs(f) < now);
   const due = unresolved.filter((f) => now - startMs(f) > P.fxDue && now - startMs(f) < 8 * HOUR);
   const upcoming = () => fixtures.filter((f) => f.status === 0 && startMs(f) > now);
-  const awaiting = !unresolved.some((f) => now - startMs(f) < 8 * HOUR) && upcoming().length === 0;
+  // A round announced only in part: a stage whose match count sits between the round totals (Swiss rounds have 8,
+  // 8, 8, 6 and 3 matches, the playoffs 4, 2 and 1) is still getting pairings, so it is polled like a wait for them.
+  const partialRound = STAGES.some((s) => {
+    const n = fixtures.filter((f) => f.status !== 3 && f.start_time >= s.from && f.start_time < s.to).length;
+    return n > 0 && now < Date.parse(s.to) && !ROUND_TOTALS[s.type].includes(n);
+  });
+  const awaiting = partialRound || (!unresolved.some((f) => now - startMs(f) < 8 * HOUR) && upcoming().length === 0);
   const sinceFx = now - (meta.lastFixtures ? Date.parse(meta.lastFixtures) : 0);
 
   // 2) fixtures list: new pairings, status changes
@@ -611,6 +619,8 @@ async function sync(env, { force = false } = {}) {
   if (!force && live) {
     if (due.length && elapsed(sinceFx, P.fxGap)) wantFx = true;
     else if (awaiting && elapsed(sinceFx, Math.min(meta.awaitBackoff || P.awaitGap, 6 * HOUR))) wantFx = true;
+    // start times still move a few hours ahead: within 6 h of a start the list is read at the odds6h pace
+    else if (upcoming().some((f) => startMs(f) - now < 6 * HOUR) && elapsed(sinceFx, P.odds6h)) wantFx = true;
     else if (elapsed(sinceFx, 6 * HOUR)) wantFx = true;
   }
   const fxKey = wantFx && spend();
