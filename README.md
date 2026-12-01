@@ -27,7 +27,7 @@ CS2 Major 觀眾通行證的「賽事競猜挑戰」（Pick'Em）作業，到底
 - **通過機率走勢**：每打完一張地圖就重算一次，看你的作業機率一路怎麼變化。
 - **可能對戰**：還沒公布的下一輪，顯示模擬中最可能出現的對戰組合。
 - **隊伍機率表**：每隊打出 3-0、晉級、0-3 的機率，以及實力值。
-- **每張地圖比分**：點已結束的 BO3、BO5，看每張地圖的名稱和回合比分（含加時）。
+- **每張地圖比分**：點已結束或進行中的比賽，看每張地圖的名稱和回合比分（含加時）。
 - **硬幣等級**：用同一個名字把各階段的作業串起來，追蹤 Major 硬幣從銅幣到鑽石幣的進度（共 11 項挑戰）。
 - 支援繁體中文和英文、深色和淺色主題，電腦和手機都能用。
 
@@ -79,7 +79,7 @@ Now tracking: **PGL Major Singapore 2026**.
 - **Odds over time**: recalculated after every map, so you can see how your odds moved through the stage.
 - **Projected matchups**: before the next round is drawn, the most likely pairings from the simulations.
 - **Team odds**: each team's chances to go 3-0, advance or go 0-3, plus a rating.
-- **Map scores**: click a finished BO3 or BO5 for each map's name and round score, overtime included.
+- **Map scores**: click a finished or live match for each map's name and round score, overtime included.
 - **Major Coin**: entries under the same name are linked across stages to track your coin from Bronze to Diamond (11 challenges).
 - English and Traditional Chinese, dark and light themes, desktop and mobile.
 

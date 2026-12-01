@@ -439,14 +439,16 @@
     { cls: '', items: [{ out: [2, 3] }] },
   ];
 
-  // A finished series with the round score of every map: clicking it opens mapsPop.
+  // Clicking a finished series with the round score of every map, or a match in progress with a live score, opens
+  // the map-by-map card (openMaps).
   const hasMaps = (m) => !!(m && m.winner && m.maps && m.maps.includes(','));
+  const isLive = (m) => !!(m && !m.winner && m.live);
+  const POP_ATTR = ' tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false"';
   const mapsAttr = (m) => (hasMaps(m)
-    ? ` data-maps="${esc(m.maps)}" data-names="${esc(m.mapNames || '')}" data-a="${esc(m.a)}" data-b="${esc(m.b)}" data-score="${esc(m.score || '')}" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false"`
-    : '');
+    ? ` data-maps="${esc(m.maps)}" data-names="${esc(m.mapNames || '')}" data-a="${esc(m.a)}" data-b="${esc(m.b)}" data-score="${esc(m.score || '')}"${POP_ATTR}`
+    : isLive(m) ? ` data-live="${esc(m.id)}"${POP_ATTR}` : '');
 
-  // A match in progress whose result moves the viewed entry's pass chance (runAll's whatIf): clicking it opens the
-  // same card with the chance for either winner.
+  // A match in progress whose result moves the viewed entry's pass chance (runAll's whatIf), for the 進行中的比賽 list.
   function whatIfFor(id) {
     const st = stageRes(app.tab);
     const view = currentView();
@@ -458,8 +460,6 @@
     const pass = w && w.pass[view.entry.id];
     return pass && pass[0] != null && pass[1] != null ? { w, pass, cur: view.r.pPass, entry: view.entry, cfg } : null;
   }
-  const whatIfAttr = (m) => (m && !m.winner && m.live && whatIfFor(m.id)
-    ? ` data-whatif="${esc(m.id)}" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false"` : '');
   // A change within two standard errors of the what-if run (n runs per side) has no reliable direction: it is
   // shown as ±size, without ▲▼.
   function whatIfDelta(d, v, n) {
@@ -493,7 +493,7 @@
   function liveLine(m) {
     const lv = m.live;
     if (!lv) return '';
-    const maps = m.bo > 1 ? _t('地圖 {s}', { s: `${lv.s1}:${lv.s2}` }) : '';
+    const maps = m.bo > 1 ? _t('大比分 {s}', { s: `${lv.s1}:${lv.s2}` }) : '';
     const scores = lv.maps ? lv.maps.split(',') : [];
     const played = m.bo > 1 ? Array.from({ length: lv.s1 + lv.s2 }, (_, i) => {
       const nm = mapName(m, i + 1);
@@ -533,9 +533,9 @@
     const srcName = _t({ closing: _t('收盤賠率'), latest: _t('最新賠率'), model: _t('模型估計') }[m.pSrc] || '');
     const odds = m.o1 ? `\n${m.oddsBook || ''} ${m.o1} / ${m.o2}` : '';
     const head = m.pSrc === 'live' ? liveTitle(m).slice(1) : `${srcName} ${Math.round(m.p * 100)}% : ${Math.round((1 - m.p) * 100)}%`;
-    const wi = whatIfAttr(m);
-    const title = `${m.a} vs ${m.b} · BO${m.bo}\n${head}${odds}\n${fmtTime(m.start)}${hasMaps(m) ? `\n${_t('點一下看每張地圖比分')}` : wi ? `\n${_t('點一下看誰贏的話通過機率怎麼變')}` : ''}`;
-    return `<div class="mt${hasMaps(m) || wi ? ' has-maps' : ''}" title="${esc(title)}"${mapsAttr(m)}${wi}><span class="s ${done ? (aw ? 'win' : 'lose') : ''}">${badge(m.a)}</span><span class="ms">${mid}</span><span class="s ${done ? (bw ? 'win' : 'lose') : ''}">${badge(m.b)}</span></div>`;
+    const clickable = hasMaps(m) || isLive(m);
+    const title = `${m.a} vs ${m.b} · BO${m.bo}\n${head}${odds}\n${fmtTime(m.start)}${clickable ? `\n${_t('點一下看每張地圖比分')}` : ''}`;
+    return `<div class="mt${clickable ? ' has-maps' : ''}" title="${esc(title)}"${mapsAttr(m)}><span class="s ${done ? (aw ? 'win' : 'lose') : ''}">${badge(m.a)}</span><span class="ms">${mid}</span><span class="s ${done ? (bw ? 'win' : 'lose') : ''}">${badge(m.b)}</span></div>`;
   }
 
   function pickBoxHtml(cat, view, info, editing) {
@@ -650,11 +650,10 @@
       return `<div class="pr-row${isPick ? ' picked' : ''}${won ? ' win' : ''}${lost ? ' lose' : ''}${pred ? ' pred' : ''}"${data}>${badge(name)}<span class="pn">${esc(name)}</span><span class="pv">${mark}${val}</span></div>`;
     };
     const lv = x.m && !x.m.winner && x.m.live;
-    const when = !x.m || x.m.winner ? '' : lv ? `<span class="live" title="${esc(liveTitle(x.m).slice(1))}">${x.m.bo > 1 ? _t('地圖 {s}', { s: `${lv.s1}:${lv.s2}` }) : ''}${lv.r1 + lv.r2 > 0 ? ` · ${lv.r1}:${lv.r2}` : ''}</span>` : `<span>${esc(fmtShort(x.m.start))}</span>`;
-    const wi = whatIfAttr(x.m);
-    const more = hasMaps(x.m) ? `<span class="more">${_t('每張地圖')} ▾</span>` : wi ? `<span class="more">${_t('誰贏會怎樣')} ▾</span>` : '';
+    const when = !x.m || x.m.winner ? '' : lv ? `<span class="live" title="${esc(liveTitle(x.m).slice(1))}">${x.m.bo > 1 ? _t('大比分 {s}', { s: `${lv.s1}:${lv.s2}` }) : ''}${lv.r1 + lv.r2 > 0 ? ` · ${lv.r1}:${lv.r2}` : ''}</span>` : `<span>${esc(fmtShort(x.m.start))}</span>`;
+    const more = hasMaps(x.m) || isLive(x.m) ? `<span class="more">${_t('每張地圖')} ▾</span>` : '';
     const meta = x.m ? `<div class="meta"><span>BO${x.m.bo}</span>${when}${more}</div>` : '';
-    return `<div class="pcard${more ? ' has-maps' : ''}"${mapsAttr(x.m)}${wi}>${meta}${row(x.a, x.predA)}${row(x.b, x.predB)}</div>`;
+    return `<div class="pcard${more ? ' has-maps' : ''}"${mapsAttr(x.m)}>${meta}${row(x.a, x.predA)}${row(x.b, x.predB)}</div>`;
   }
 
   // mode: 'edit' (draft, clickable), 'picks' (the viewed entry's predicted path), 'actual' (real results only)
@@ -1253,7 +1252,7 @@
     renderAll();
   }
 
-  // ---------- per-map scores of a finished series (opened from [data-maps]) ----------
+  // ---------- per-map scores of a finished series ([data-maps]) or a match in progress ([data-live]) ----------
   const pop = { el: null, src: null };
   function closeMaps(refocus) {
     if (!pop.el) return;
@@ -1278,35 +1277,36 @@
     closeMaps();
     if (again) return;
     const d = src.dataset;
-    if (d.whatif) {
-      const x = whatIfFor(d.whatif);
-      if (!x) return;
-      const m = ((stageRes(app.tab) || {}).matches || []).find((y) => y.id === d.whatif);
-      const el = document.createElement('div');
-      el.className = 'maps-pop';
-      el.setAttribute('role', 'dialog');
-      el.setAttribute('aria-label', _t('{a} vs {b} 誰贏的話通過機率', { a: x.w.a, b: x.w.b }));
-      el.innerHTML = `<div class="mp-h"><span class="mp-t">${badge(x.w.a)}</span><b>vs</b><span class="mp-t r">${badge(x.w.b)}</span></div>
-        <p class="wi-cap">${_t('「{n}」的{w}，現在 {p}', { n: esc(x.entry.name), w: passWord(x.cfg), p: pct(x.cur, 1) })}</p>${whatIfRows(x, m)}`;
-      document.body.appendChild(el);
-      pop.el = el; pop.src = src;
-      src.setAttribute('aria-expanded', 'true');
-      placeMaps();
-      return;
+    // one row per map: name (or 地圖 k), round score, and 加時 / 進行中; `now` is the map being played
+    const row = (k, name, sc, now) => {
+      const [r1, r2] = (sc || '').split(':').map(Number);
+      const ok = Number.isInteger(r1) && Number.isInteger(r2);
+      const label = name ? `<span class="mp-n" title="${_t('地圖 {n}', { n: k })}">${esc(name)}</span>` : `<span class="mp-n">${_t('地圖 {n}', { n: k })}</span>`;
+      const tag = now ? _t('進行中') : ok && Math.max(r1, r2) > 13 ? _t('加時') : '';
+      return `<div class="mp-r">${label}<b class="${ok && !now && r1 > r2 ? 'w' : ''}">${ok ? r1 : '–'}</b><i>:</i><b class="${ok && !now && r2 > r1 ? 'w' : ''}">${ok ? r2 : '–'}</b><span class="mp-ot">${tag}</span></div>`;
+    };
+    let a, b, score, rows, done = true;
+    if (d.live) {
+      const m = ((stageRes(app.tab) || {}).matches || []).find((y) => y.id === d.live);
+      if (!m || !isLive(m)) return;
+      const lv = m.live;
+      const scores = lv.maps ? lv.maps.split(',') : [];
+      const played = m.bo > 1 ? lv.s1 + lv.s2 : 0;
+      const list = Array.from({ length: played }, (_, i) => row(i + 1, mapName(m, i + 1), scores[i], false));
+      if (lv.r1 + lv.r2 > 0 || m.bo === 1) list.push(row(played + 1, mapName(m, played + 1), `${lv.r1}:${lv.r2}`, true));
+      [a, b, score, rows, done] = [m.a, m.b, m.bo > 1 ? `${lv.s1}:${lv.s2}` : 'vs', list.join(''), false];
+    } else {
+      const names = (d.names || '').split(',');
+      [a, b, score] = [d.a, d.b, d.score || ''];
+      rows = d.maps.split(',').map((x, i) => row(i + 1, names[i], x, false)).join('');
     }
-    const [s1, s2] = (d.score || '').split(':').map(Number);
-    const team = (name, won, right) => `<span class="mp-t${right ? ' r' : ''}${won ? '' : ' lose'}">${esc(name)}</span>`;
-    const names = (d.names || '').split(',');
-    const rows = d.maps.split(',').map((x, i) => {
-      const [r1, r2] = x.split(':').map(Number);
-      const label = names[i] ? `<span class="mp-n" title="${_t('地圖 {n}', { n: i + 1 })}">${esc(names[i])}</span>` : `<span class="mp-n">${_t('地圖 {n}', { n: i + 1 })}</span>`;
-      return `<div class="mp-r">${label}<b class="${r1 > r2 ? 'w' : ''}">${r1}</b><i>:</i><b class="${r2 > r1 ? 'w' : ''}">${r2}</b><span class="mp-ot">${Math.max(r1, r2) > 13 ? _t('加時') : ''}</span></div>`;
-    }).join('');
+    const [s1, s2] = score.split(':').map(Number);
+    const team = (name, won, right) => `<span class="mp-t${right ? ' r' : ''}${won || !done ? '' : ' lose'}">${esc(name)}</span>`;
     const el = document.createElement('div');
     el.className = 'maps-pop';
     el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-label', _t('{a} vs {b} 每張地圖比分', { a: d.a, b: d.b }));
-    el.innerHTML = `<div class="mp-h">${team(d.a, s1 > s2, false)}<b>${esc(d.score)}</b>${team(d.b, s2 > s1, true)}</div>${rows}`;
+    el.setAttribute('aria-label', _t('{a} vs {b} 每張地圖比分', { a, b }));
+    el.innerHTML = `<div class="mp-h">${team(a, s1 > s2, false)}<b>${esc(score)}</b>${team(b, s2 > s1, true)}</div>${rows}`;
     document.body.appendChild(el);
     pop.el = el; pop.src = src;
     src.setAttribute('aria-expanded', 'true');
@@ -1314,7 +1314,7 @@
   }
   document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape' && pop.el) { closeMaps(true); return; }
-    const src = (ev.key === 'Enter' || ev.key === ' ') && ev.target.closest && ev.target.closest('[data-maps],[data-whatif]');
+    const src = (ev.key === 'Enter' || ev.key === ' ') && ev.target.closest && ev.target.closest('[data-maps],[data-live]');
     if (src && ev.target === src) { ev.preventDefault(); openMaps(src); }
   });
   window.addEventListener('resize', () => closeMaps());
@@ -1324,7 +1324,7 @@
   // ---------- events ----------
   document.addEventListener('click', (ev) => {
     if (ev.target.closest('.maps-pop')) return;
-    const series = ev.target.closest('[data-maps],[data-whatif]');
+    const series = ev.target.closest('[data-maps],[data-live]');
     if (series && !ev.target.closest('[data-po]')) { openMaps(series); return; }
     closeMaps();
     if (ev.target.closest('#langBtn')) { I18N.setLang(I18N.lang === 'en' ? 'zh' : 'en'); return; }

@@ -102,8 +102,7 @@
     '最新賠率': 'Latest odds',
     '模型估計': 'Model estimate',
     '點一下看每張地圖比分': 'Click for map scores',
-    '點一下看誰贏的話通過機率怎麼變': 'Click to see how each result moves your odds',
-    '地圖 {s}': 'Maps {s}',
+    '大比分 {s}': 'Series {s}',
     '地圖 {n}': 'Map {n}',
     '即時比分': 'Live',
     '（{t}）': ' ({t})',
@@ -122,7 +121,6 @@
     '可能對戰': 'Projected',
     '待定': 'TBD',
     '每張地圖': 'Maps',
-    '誰贏會怎樣': 'What if',
     '八強對戰公布後顯示淘汰賽對戰表。': 'The playoff bracket shows up once the quarterfinals are set.',
     '（預測）': '(your pick)',
     '最可能 {t} {p}': 'favorite: {t} {p}',
@@ -139,8 +137,6 @@
     '三關全過機率': 'Odds to clear all 3',
     '進行中的比賽': 'Live now',
     '誰贏的話{w}': 'Your odds by result',
-    '{a} vs {b} 誰贏的話通過機率': '{a} vs {b}: your odds by result',
-    '「{n}」的{w}，現在 {p}': '{n} right now: {p}',
 
     // challenges and the Major Coin
     '填完全部 10 個預測': 'Make all 10 picks',
