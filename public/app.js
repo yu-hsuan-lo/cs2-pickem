@@ -1034,8 +1034,8 @@
     const cell = (t, extra = '') => `<td><div class="tcell">${badge(t.name)}<span>${esc(t.name)}${extra}</span></div></td>`;
     if (cfg.type === 'swiss') {
       const rows = st.teams.slice().sort((a, b) => b.pAdv - a.pAdv || a.seed - b.seed).map((t) =>
-        `<tr>${cell(t, ` <small>#${t.seed}</small>`)}<td>${t.rec[0]}-${t.rec[1]}</td><td>${heat(t.p30)}</td><td>${heat(t.p31)}</td><td>${heat(t.p32)}</td><td>${heat(t.pAdv)}</td><td>${heat(t.p03)}</td><td>${strength(t.rating)}</td></tr>`).join('');
-      $('#teams').innerHTML = `<table><thead><tr><th>${_t('隊伍')}</th><th>${_t('戰績')}</th><th>3:0</th><th>3:1</th><th>3:2</th><th>${_t('晉級合計')}</th><th>0:3</th><th title="${_t('對上平均隊伍的單張地圖勝率')}">${_t('實力')}</th></tr></thead><tbody>${rows}</tbody></table>`;
+        `<tr>${cell(t, ` <small>#${t.seed}</small>`)}<td>${t.rec[0]}-${t.rec[1]}</td><td>${heat(t.p30)}</td><td>${heat(t.p31 + t.p32)}</td><td>${heat(t.p03)}</td><td>${heat(t.pAdv)}</td><td>${strength(t.rating)}</td></tr>`).join('');
+      $('#teams').innerHTML = `<table><thead><tr><th>${_t('隊伍')}</th><th>${_t('戰績')}</th><th>${_t('3:0')}</th><th>${_t('3:1、3:2')}</th><th>${_t('0:3')}</th><th>${_t('晉級合計')}</th><th title="${_t('對上平均隊伍的單張地圖勝率')}">${_t('實力')}</th></tr></thead><tbody>${rows}</tbody></table>`;
     } else {
       const rows = st.teams.slice().sort((a, b) => b.pChamp - a.pChamp).map((t) =>
         `<tr>${cell(t)}<td>${heat(t.pSF)}</td><td>${heat(t.pFinal)}</td><td>${heat(t.pChamp)}</td><td>${strength(t.rating)}</td></tr>`).join('');
