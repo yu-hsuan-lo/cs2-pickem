@@ -198,6 +198,10 @@
     playoffs: ['填完 7 個預測', '八強猜中 2 個', '四強猜中 1 個', '猜中冠軍'],
   };
   const normName = (s) => String(s || '').trim().toLowerCase();
+  // The site's own entry (its best picks, added before each stage locks) has a name nobody else may use (see
+  // src/worker.js) and is shown in the page's language.
+  const SITE_ENTRY = '網站最佳預測';
+  const entryName = (n) => (n === SITE_ENTRY ? _t(SITE_ENTRY) : n);
   // One person's entries are linked across stages by name. With duplicate names, prefer an entry with the
   // same "saved on this device" status as the one being looked at.
   function personEntries(entry) {
@@ -784,7 +788,7 @@
       _t(r.name),
       r.states.map((s, i) => dot(s, r.labels[i])).join(''),
       r.has ? `${r.ok}/${r.labels.length}` : _t('沒有作業'),
-      r.has ? '' : _t('沒有用「{n}」這個名字填的作業', { n: entry.name }),
+      r.has ? '' : _t('沒有用「{n}」這個名字填的作業', { n: entryName(entry.name) }),
     ))).join('');
     const nextMsg = c.next ? _t('再完成 {n} 項升級{c}', { n: c.next.need - c.done, c: _t(c.next.name) }) : _t('全部挑戰完成');
     return `<div class="panel coin-panel">
@@ -924,7 +928,7 @@
     return `<div class="panel trend">
       <div class="card-head"><h2>${_t('通過機率走勢')}</h2><span class="muted">${_t('{n} 場已打完', { n: results })}</span></div>
       <div class="trend-read" aria-live="polite"></div>
-      <svg class="trend-svg" viewBox="0 0 ${TW} ${TH}" role="img" aria-label="${esc(_t('{n} 的通過機率走勢，從 {a} 到 {b}', { n: entry.name, a: pct(pts[first].v, 0), b: pct(last.v, 0) }))}">
+      <svg class="trend-svg" viewBox="0 0 ${TW} ${TH}" role="img" aria-label="${esc(_t('{n} 的通過機率走勢，從 {a} 到 {b}', { n: entryName(entry.name), a: pct(pts[first].v, 0), b: pct(last.v, 0) }))}">
         ${grid}${axis}
         <path class="tarea" d="${area}"/><path class="tline" d="${line}"/>
         <line class="tx" x1="0" x2="0" y1="${TT}" y2="${y(0)}" visibility="hidden"/>
@@ -1009,8 +1013,8 @@
     const view = currentView();
     const editing = app.mode === 'edit';
     let head;
-    if (editing) head = `<div class="who"><span class="nm">${app.edit ? _t('修改「{n}」', { n: esc(app.edit.name) }) : _t('填寫我的作業')}</span><button class="linkbtn" data-act="cancel">${_t('取消')}</button></div>`;
-    else if (view.kind === 'entry') head = `<div class="who"><span class="nm">${_t('{n} 的作業', { n: esc(view.entry.name) })}</span>${view.entry.late ? `<span class="tag warn" title="${_t('最後修改時間在這個階段開打之後')}">${_t('開賽後修改')}</span>` : ''}<button class="linkbtn" data-act="editEntry">${_t('修改')}</button></div>`;
+    if (editing) head = `<div class="who"><span class="nm">${app.edit ? _t('修改「{n}」', { n: esc(entryName(app.edit.name)) }) : _t('填寫我的作業')}</span><button class="linkbtn" data-act="cancel">${_t('取消')}</button></div>`;
+    else if (view.kind === 'entry') head = `<div class="who"><span class="nm">${view.entry.name === SITE_ENTRY ? esc(entryName(SITE_ENTRY)) : _t('{n} 的作業', { n: esc(view.entry.name) })}</span>${view.entry.late ? `<span class="tag warn" title="${_t('最後修改時間在這個階段開打之後')}">${_t('開賽後修改')}</span>` : ''}<button class="linkbtn" data-act="editEntry">${_t('修改')}</button></div>`;
     else head = `<div class="who"><span class="nm">${_t('還沒有人填作業')}</span></div>`;
     let body = '';
     if (view.kind !== 'none') {
@@ -1044,7 +1048,7 @@
       const fill = cert === 'ok' ? 100 : cert === 'bad' || p == null ? 0 : p * 100;
       const c = coinInfo(e);
       const coin = coinIcon(c.tier, 'sm', `${_t(c.tier.name)} · ${_t('{a} / {b} 項挑戰', { a: c.done, b: c.total })}`);
-      return `<li class="lb-row${sel ? ' sel' : ''}" data-view="${esc(e.id)}" style="--p:${fill.toFixed(1)}%"><span class="rk">${i + 1}</span><span class="nm">${coin}${esc(e.name)}${mine.includes(e.id) ? `<em>${_t('我')}</em>` : ''}</span><span class="pp">${passPct(p, cert)}</span></li>`;
+      return `<li class="lb-row${sel ? ' sel' : ''}" data-view="${esc(e.id)}" style="--p:${fill.toFixed(1)}%"><span class="rk">${i + 1}</span><span class="nm">${coin}${esc(entryName(e.name))}${mine.includes(e.id) ? `<em>${_t('我')}</em>` : ''}</span><span class="pp">${passPct(p, cert)}</span></li>`;
     }).join('');
     $('#right').innerHTML = `<div class="panel">
       <div class="card-head"><h2>${_t('作業排行榜')}</h2><span class="muted">${_t('{n} 份', { n: list.length })}</span></div>
@@ -1152,7 +1156,7 @@
     if (!e) return;
     let pin = store.get('pins', {})[id];
     if (!pin) {
-      pin = window.prompt(_t('輸入「{n}」的 PIN', { n: e.name }));
+      pin = window.prompt(_t('輸入「{n}」的 PIN', { n: entryName(e.name) }));
       if (!pin) return;
     }
     const res = await fetch(`/api/entries/${id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin, verifyOnly: true }) });
@@ -1278,7 +1282,7 @@
 
   async function del() {
     if (!app.edit) return;
-    if (!window.confirm(_t('確定刪除「{n}」的作業？', { n: app.edit.name }))) return;
+    if (!window.confirm(_t('確定刪除「{n}」的作業？', { n: entryName(app.edit.name) }))) return;
     const res = await fetch(`/api/entries/${app.edit.id}`, { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin: app.formPin }) });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) { toast(_t(j.error || _t('刪除失敗')), true); return; }

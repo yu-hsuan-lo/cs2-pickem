@@ -163,6 +163,16 @@ node scripts/backfill-history.mjs out.sql [fixtures.json]   # 從校正下載的
 - `/api/state` 回傳 `cfg.build`（前端靜態檔 ETag 的雜湊）。部署新版後，已開著的頁面連續兩次更新都看到新的 `build`，才會跳出「網站已更新」，按下就重新載入。
 - `public/og.png` 是分享到 Discord、LINE 等的預覽圖（1200×630）。
 
+## 網站最佳預測
+
+- 排行榜上的「網站最佳預測」（英文版顯示 Site's best picks）是網站自己的作業：每個階段開打前，用 100 萬次模擬的「推薦作業」（`suggestSwiss`／`suggestPO`）算出來，之後就不再改。
+- 新增作業的 API 要過 Turnstile，所以這份是直接寫進 D1：
+  - `entries` 一列：`picks` 是 JSON（瑞士輪 `{w30, l03, adv}`，淘汰賽 `{qf, sf, ch}`），`pin` 是 `salt:sha256(salt:pin)`（同 `makePin`），`updated_at` 要早於那個階段第一場。
+  - 再 `DELETE FROM kv WHERE k = 'state_cfg'`，下一次排程就會重建快照。
+- 名字保留給網站（`src/worker.js` 的 `RESERVED_NAMES`：繁體、簡體和英文都算）：新增作業不能用，修改時也不能改成這個名字；網站自己這份用 PIN 照常可以修改。
+- 頁面上的顯示依語言切換（`public/app.js` 的 `SITE_ENTRY`、`entryName`），卡片標題直接顯示名字，不加「的作業」。
+- Stage 3 這份是 2026-12-01 加的。淘汰賽的要在淘汰賽開打前加，名字一樣，硬幣等級才會串起來。
+
 ## 管理頁
 
 [`/admin`](https://cs2.majorpickem.workers.dev/admin) 用 `ADMIN_PASSWORD` 登入，可以：

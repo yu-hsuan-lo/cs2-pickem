@@ -196,6 +196,7 @@
     '＋ 填寫我的作業': '+ Add my picks',
     '我': 'you',
     '作業排行榜': 'Leaderboard',
+    '網站最佳預測': "Site's best picks",
     '{n} 份': '{n} entries',
     '點名字可以在對戰表上看他的作業。': 'Click a name to see their picks on the bracket.',
 
@@ -253,6 +254,7 @@
     '有隊伍不在這個階段': 'Some of those teams aren’t in this stage',
     '這個階段的作業已經額滿': 'This stage is full',
     '這個名字在這個階段已經有人用了': 'That name is already taken for this stage',
+    '這個名字保留給網站使用': "That name is reserved for the site's own picks",
     '找不到這份作業': 'Those picks no longer exist',
     '嘗試太多次，請一小時後再試': 'Too many attempts — try again in an hour',
     '管理員密碼錯誤': 'Wrong admin password',

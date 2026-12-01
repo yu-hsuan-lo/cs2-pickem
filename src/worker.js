@@ -299,6 +299,12 @@ async function validatePicks(env, stage, picks) {
   return { picks: clean };
 }
 
+// The site's own entry (its best picks, added before each stage locks straight into D1) has a name nobody else may
+// take, in either script or in English; the page shows it in its own language (public/app.js SITE_ENTRY).
+const SITE_ENTRY = '網站最佳預測';
+const RESERVED_NAMES = [SITE_ENTRY, '网站最佳预测', "site's best picks"];
+const reservedName = (n) => RESERVED_NAMES.includes(String(n || '').replace(/\s+/g, ' ').trim().toLowerCase());
+
 // Control characters, zero-width and bidi-override characters (which could disguise a name) are removed.
 function cleanName(n) {
   if (typeof n !== 'string' || n.includes('\ufffd')) return '';
@@ -311,6 +317,7 @@ async function createEntry(req, env) {
   if (!b) return fail(400, '格式錯誤', 'bad_request');
   const name = cleanName(b.name);
   if (!name) return fail(400, '請輸入名字', 'name');
+  if (reservedName(name)) return fail(403, '這個名字保留給網站使用', 'name_reserved');
   if (typeof b.pin !== 'string' || b.pin.length < 4 || b.pin.length > 12) return fail(400, 'PIN 需要 4 到 12 個字元', 'pin_len');
   const ip = clientIp(req);
   const ipKey = `new:${ip}`;
@@ -364,6 +371,7 @@ async function updateEntry(req, env, id) {
   const v = await validatePicks(env, e.stage, b.picks);
   if (v.error) return fail(400, v.error, v.code);
   const name = cleanName(b.name) || e.name;
+  if (reservedName(name) && !reservedName(e.name)) return fail(403, '這個名字保留給網站使用', 'name_reserved');
   try {
     await env.DB.prepare('UPDATE entries SET picks = ?, name = ?, updated_at = ? WHERE id = ?')
       .bind(JSON.stringify(v.picks), name, new Date().toISOString(), id).run();
