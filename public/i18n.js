@@ -57,11 +57,9 @@
     '{n} 天前': '{n}d ago',
     '連線失敗，稍後自動重試': 'Connection lost — retrying shortly',
     '模擬失敗': 'Simulation failed',
-    '模擬中…': 'Simulating…',
     '資料檢查 {t}': 'Checked {t}',
     '賠率 {t}': 'odds {t}',
     '模擬 {n} 次': '{n} sims',
-    '（精算 1,000,000 次中…）': ' (refining with 1M…)',
     '作業通過機率': "Pick'Em odds",
     '淘汰賽': 'Playoffs',
 

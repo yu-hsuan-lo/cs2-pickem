@@ -6,8 +6,7 @@
   const _t = (zh, vars) => I18N.t(zh, vars); // public/i18n.js
   const recText = (r) => `${r[0]}${I18N.lang === 'en' ? '-' : ':'}${r[1]}`; // a Swiss record: 1:2 in Chinese, 1-2 in English
   const pct = (p, d = 1) => (p == null ? '—' : `${(p * 100).toFixed(d)}%`);
-  const N_SIMS = 10000; // quick pass (also used for drag-and-drop evaluation)
-  const N_DEEP = 1000000; // background pass that replaces the quick numbers when done
+  const N_SIMS = 1000000; // runs per pass; the page shows 計算中 until the first pass is done
   const N_HIST = 6000; // runs per step of the pass-chance replay (the trend chart)
   const POLL_MS = 60000;
   const CATS = ['w30', 'adv', 'l03'];
@@ -28,27 +27,28 @@
     showActual: store.get('showActual', false),
   };
 
-  // ---------- simulation: Web Worker, with a main-thread fallback (?inline forces it) ----------
-  let worker = null;
+  // ---------- simulation: two Web Workers taking turns, with a main-thread fallback (?inline forces it) ----------
+  // Every pass runs N_SIMS times and nothing of it shows until it is done. A new pass goes to the idle worker; the one
+  // that holds the displayed result keeps its samples for drag-and-drop evaluation, suggestions and the trend replay,
+  // so a pass in progress never blocks them.
+  const workers = [];
   if (!/[?&]inline\b/.test(location.search) && typeof Worker !== 'undefined') {
-    try { worker = new Worker('sim-worker.js'); } catch { worker = null; }
+    for (let i = 0; i < 2; i++) {
+      try {
+        const w = { worker: new Worker('sim-worker.js'), pending: new Map(), seq: 0, dead: false };
+        w.worker.onmessage = (e) => { const f = w.pending.get(e.data.id); if (f) { w.pending.delete(e.data.id); f(e.data); } };
+        w.worker.onerror = (e) => {
+          console.error('worker failed', e);
+          w.dead = true;
+          for (const f of w.pending.values()) f({ type: 'error', error: 'worker failed' });
+          w.pending.clear();
+        };
+        workers.push(w);
+      } catch { /* no worker: the main thread runs it */ }
+    }
   }
-  let seq = 0;
-  const pending = new Map();
-  if (worker) {
-    worker.onmessage = (e) => {
-      const m = e.data;
-      const f = pending.get(m.id);
-      if (f) { pending.delete(m.id); f(m); }
-    };
-    worker.onerror = (e) => {
-      console.error('worker failed, falling back to main thread', e);
-      worker = null;
-      const waiting = [...pending.values()];
-      pending.clear();
-      if (waiting.length && app.state) runSim();
-    };
-  }
+  const liveWorkers = () => workers.filter((w) => !w.dead);
+  let shownWorker = null; // the worker holding the samples of the displayed result
   let inlineCache = {};
   function loadCore() {
     return new Promise((resolve, reject) => {
@@ -78,9 +78,11 @@
     }
     return { type: 'error', error: 'unknown message' };
   }
-  const ask = (msg) => (worker
-    ? new Promise((resolve) => { const id = ++seq; pending.set(id, resolve); worker.postMessage(Object.assign({ id }, msg)); })
+  const askOn = (w, msg) => (w && !w.dead
+    ? new Promise((resolve) => { const id = ++w.seq; w.pending.set(id, resolve); w.worker.postMessage(Object.assign({ id }, msg)); })
     : askInline(msg));
+  // evaluation, suggestions and the trend replay use the worker with the displayed result
+  const ask = (msg) => askOn(shownWorker && !shownWorker.dead ? shownWorker : liveWorkers()[0], msg);
 
   // ---------- team badges (abbreviation + colour; not official logos) ----------
   const ABBR = {
@@ -310,7 +312,7 @@
         else app.nextBuild = j.cfg.build;
       }
       if (!j.same && j.state) {
-        app.state = j.state;
+        app.latest = j.state; // shown (as app.state) together with its own simulation, once that pass is done
         app.v = j.state.v;
         storedHistory(); // the trend chart needs it right after the first render; fetch it alongside the simulation
         await runSim();
@@ -321,52 +323,48 @@
     }
     renderSync();
   }
-  // Two passes: a quick 20,000-run pass renders at once (and serves drag-and-drop evaluation), then a
-  // 1,000,000-run pass on a second worker refines every number in the background.
-  async function runSim() {
-    const v = app.v;
-    const state = app.state;
+  // One pass per state, on the idle worker. The state and its result replace the displayed ones together when the
+  // pass is done; until the first one is, the page says 計算中. A state that arrives during a pass runs after it
+  // (only the newest). The promise settles once this state, or a newer one, is displayed.
+  let simRunning = false;
+  let simQueued = false;
+  const simWaiters = [];
+  function runSim() {
+    const p = new Promise((resolve) => simWaiters.push({ v: app.v, resolve }));
+    if (simRunning) simQueued = true; else simPass();
+    return p;
+  }
+  async function simPass() {
+    simRunning = true;
+    simQueued = false;
+    const state = app.latest;
+    const ws = liveWorkers();
+    const w = ws.find((x) => x !== shownWorker) || ws[0] || null; // null: the main thread
     app.simBusy = true;
     renderSync();
-    const m = await ask({ type: 'run', state, N: N_SIMS });
-    app.simBusy = false;
-    if (m.type === 'error') { console.error(m.error); app.error = _t('模擬失敗'); return; }
-    if (v !== app.v) return; // a newer state arrived meanwhile; its own run will render
-    app.res = m.result;
-    if (!app.tab || !stageCfg(app.tab)) app.tab = defaultTab();
-    renderAll();
-    if (app.mode === 'edit') evalDraft();
-    runDeep(v, state);
-  }
-
-  let deepWorker = null;
-  if (worker) { try { deepWorker = new Worker('sim-worker.js'); } catch { deepWorker = null; } }
-  let deepSeq = 0;
-  const deepPending = new Map();
-  if (deepWorker) {
-    deepWorker.onmessage = (e) => { const f = deepPending.get(e.data.id); if (f) { deepPending.delete(e.data.id); f(e.data); } };
-    deepWorker.onerror = () => { deepWorker = null; app.deep = null; for (const f of deepPending.values()) f({ type: 'error' }); deepPending.clear(); renderSync(); };
-  }
-  const askDeep = (msg) => new Promise((resolve) => { const id = ++deepSeq; deepPending.set(id, resolve); deepWorker.postMessage(Object.assign({ id }, msg)); });
-  let deepBusy = false;
-  let deepNext = null;
-  async function runDeep(v, state) {
-    if (!deepWorker) return;
-    if (deepBusy) { deepNext = { v, state }; return; } // run the newest state once the current pass ends
-    deepBusy = true;
-    app.deep = 'running';
-    renderSync();
-    const m = await askDeep({ type: 'run', state, N: N_DEEP });
-    deepBusy = false;
-    app.deep = null;
-    if (m.type === 'result' && v === app.v) {
+    if (!app.res) renderCalculating();
+    const m = await askOn(w, { type: 'run', state, N: N_SIMS });
+    simRunning = false;
+    if (m.type === 'result') {
+      app.state = state;
       app.res = m.result;
+      shownWorker = w;
+      app.error = null;
+      if (!app.tab || !stageCfg(app.tab)) app.tab = defaultTab();
       renderAll();
+      if (app.mode === 'edit') evalDraft();
+    } else {
+      console.error(m.error);
+      if (w && w.dead) simQueued = true; // a worker died: run it again on what is left
+      else app.error = _t('模擬失敗');
     }
+    if (simQueued) { simPass(); return; }
+    app.simBusy = false;
     renderSync();
-    const next = deepNext;
-    deepNext = null;
-    if (next && next.v === app.v) runDeep(next.v, next.state);
+    for (const x of simWaiters.splice(0)) x.resolve();
+  }
+  function renderCalculating() { // before the first pass is done
+    $('#bracket').innerHTML = `<p class="empty calc">${_t('計算中…')}</p>`;
   }
   let pollTimer = null;
   function schedule() {
@@ -381,11 +379,11 @@
     const cls = app.error ? 'err' : app.simBusy ? 'busy' : '';
     const parts = [];
     if (app.error) parts.push(esc(_t(app.error)));
-    else if (app.simBusy) parts.push(_t('模擬中…'));
+    else if (app.simBusy) parts.push(_t('計算中…'));
     else parts.push(_t('資料檢查 {t}', { t: ago(s.lastRun) }));
     if (s.lastOdds) parts.push(_t('賠率 {t}', { t: ago(s.lastOdds) }));
     if (s.quota) parts.push(`API ${s.quota.used}/${s.quota.limit}`);
-    if (app.res) parts.push(`${_t('模擬 {n} 次', { n: app.res.N.toLocaleString() })}${app.deep === 'running' ? _t('（精算 1,000,000 次中…）') : ''}`);
+    if (app.res) parts.push(_t('模擬 {n} 次', { n: app.res.N.toLocaleString() }));
     $('#sync').innerHTML = `<span class="dot ${cls}"></span>${parts.join(' · ')}`;
   }
 
@@ -840,7 +838,8 @@
     return stored.p;
   }
   async function loadHistory(stage) {
-    const key = `${app.v}:${stage}`;
+    const v = app.state && app.state.v;
+    const key = `${v}:${stage}`;
     if (hist.has(key) || !app.state) return;
     hist.set(key, 'loading');
     const data = await storedHistory(); // without it the replay uses today's prices
@@ -851,12 +850,12 @@
       lastHist.set(stage, h);
       try { localStorage.setItem(histStoreKey(stage), JSON.stringify(h)); } catch { /* storage full or blocked */ }
     }
-    for (const k of [...hist.keys()]) if (!k.startsWith(`${app.v}:`)) hist.delete(k);
+    for (const k of [...hist.keys()]) if (!k.startsWith(`${app.state.v}:`)) hist.delete(k);
     if (stage === app.tab && app.mode === 'view') renderLeft();
   }
   // the replay for the current version, or the newest older one while that is being computed
   function historyFor(stage) {
-    const h = hist.get(`${app.v}:${stage}`);
+    const h = hist.get(`${app.state && app.state.v}:${stage}`);
     if (h === undefined) loadHistory(stage);
     if (h && h !== 'loading') return h;
     return h === null ? null : lastHistory(stage) || 'loading';

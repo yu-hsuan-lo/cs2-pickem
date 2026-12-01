@@ -151,6 +151,7 @@ h1 { font-size: 17px; margin: 0; letter-spacing: 0.04em; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
 .card-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .empty { color: var(--muted); padding: 6px 0; margin: 0; }
+.empty.calc { padding: 48px 0; text-align: center; }
 
 .notice { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px; color: var(--muted); margin: 0 0 10px; min-height: 22px; }
 .notice .lock { color: var(--text); display: inline-flex; gap: 6px; align-items: center; }

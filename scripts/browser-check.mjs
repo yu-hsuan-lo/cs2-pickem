@@ -71,16 +71,17 @@ for (const [name, viewport, touch] of [['desktop', { width: 1400, height: 1000 }
       return route.fulfill({ contentType: types[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file) });
     });
   }
-  await page.goto(base);
-  if (tab) { await page.waitForSelector(`[data-tab="${tab}"]`, { timeout: 30000 }); await page.click(`[data-tab="${tab}"]`); }
-  const chart = page.locator('#left .trend-svg');
-  try { await chart.waitFor({ timeout: 45000 }); } catch { console.log(`${name}: no trend chart appeared`); }
   const lines = [`${name}:`];
-  // let the 1,000,000-run pass finish (it re-renders the page), then make sure nothing keeps re-rendering
   const t0 = Date.now();
-  await page.waitForFunction(() => !/精算|refining/.test(document.querySelector('#sync')?.textContent || ''), null, { timeout: 180000 })
-    .then(() => lines.push(`  deep pass done ${((Date.now() - t0) / 1000).toFixed(1)} s after the chart appeared`))
-    .catch(() => lines.push('  deep pass still running after 3 min'));
+  await page.goto(base);
+  // the page says 計算中 until the first 1,000,000-run pass is done; the stage tabs appear with its result
+  const calc = await page.locator('#bracket .calc').count().catch(() => 0);
+  await page.waitForSelector('[data-tab]', { timeout: 180000 });
+  lines.push(`  first pass shown ${((Date.now() - t0) / 1000).toFixed(1)} s after loading${calc ? ' (計算中 shown before)' : ''}`);
+  if (tab) await page.click(`[data-tab="${tab}"]`);
+  const chart = page.locator('#left .trend-svg');
+  try { await chart.waitFor({ timeout: 60000 }); } catch { console.log(`${name}: no trend chart appeared`); }
+  // then make sure nothing keeps re-rendering
   const rerenders = await page.evaluate(() => new Promise((done) => {
     let n = 0;
     const mo = new MutationObserver(() => n++);
