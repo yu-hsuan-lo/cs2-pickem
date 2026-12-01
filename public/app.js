@@ -1046,8 +1046,9 @@
       const p = e.r ? e.r.pPass : null;
       const sel = app.mode === 'view' && view.kind === 'entry' && view.entry.id === e.id;
       const fill = cert === 'ok' ? 100 : cert === 'bad' || p == null ? 0 : p * 100;
-      const c = coinInfo(e);
-      const coin = coinIcon(c.tier, 'sm', `${_t(c.tier.name)} · ${_t('{a} / {b} 項挑戰', { a: c.done, b: c.total })}`);
+      // the site's own entry plays no coin: a blank of the same width keeps the names lined up
+      const c = e.name === SITE_ENTRY ? null : coinInfo(e);
+      const coin = c ? coinIcon(c.tier, 'sm', `${_t(c.tier.name)} · ${_t('{a} / {b} 項挑戰', { a: c.done, b: c.total })}`) : '<i class="coin-sp" aria-hidden="true"></i>';
       return `<li class="lb-row${sel ? ' sel' : ''}" data-view="${esc(e.id)}" style="--p:${fill.toFixed(1)}%"><span class="rk">${i + 1}</span><span class="nm">${coin}${esc(entryName(e.name))}${mine.includes(e.id) ? `<em>${_t('我')}</em>` : ''}</span><span class="pp">${passPct(p, cert)}</span></li>`;
     }).join('');
     $('#right').innerHTML = `<div class="panel">
@@ -1055,7 +1056,7 @@
       ${st && st.ready && app.mode !== 'edit' ? `<button class="btn primary block" data-act="new">${_t('＋ 填寫我的作業')}</button>` : ''}
       ${list.length ? `<ol class="lb">${rows}</ol>` : `<p class="empty" style="margin-top:8px">${_t('還沒有人填作業。')}</p>`}
       <p class="hint">${_t('點名字可以在對戰表上看他的作業。')}</p>
-    </div>${app.mode !== 'edit' && view.kind === 'entry' ? coinPanelHtml(view.entry) : ''}`;
+    </div>${app.mode !== 'edit' && view.kind === 'entry' && view.entry.name !== SITE_ENTRY ? coinPanelHtml(view.entry) : ''}`;
   }
 
   function heat(p) {

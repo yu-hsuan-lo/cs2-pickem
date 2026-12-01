@@ -171,6 +171,7 @@ node scripts/backfill-history.mjs out.sql [fixtures.json]   # 從校正下載的
   - 再 `DELETE FROM kv WHERE k = 'state_cfg'`，下一次排程就會重建快照。
 - 名字保留給網站（`src/worker.js` 的 `RESERVED_NAMES`：繁體、簡體和英文都算）：新增作業不能用，修改時也不能改成這個名字；網站自己這份用 PIN 照常可以修改。
 - 頁面上的顯示依語言切換（`public/app.js` 的 `SITE_ENTRY`、`entryName`），卡片標題直接顯示名字，不加「的作業」。
+- 這份不參加硬幣：排行榜那列不顯示硬幣（留同寬的空白對齊），選到它時也沒有「硬幣等級」面板。
 - Stage 3 這份是 2026-12-01 加的。淘汰賽的要在淘汰賽開打前加，名字一樣，硬幣等級才會串起來。
 
 ## 管理頁
