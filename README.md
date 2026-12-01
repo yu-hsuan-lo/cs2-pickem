@@ -34,7 +34,7 @@ CS2 Major 觀眾通行證的「賽事競猜挑戰」（Pick'Em）作業，到底
 ### 機率怎麼算
 
 1. **賠率換成隊伍實力**：每場比賽取博彩公司（以 Pinnacle 為主）的賠率，扣掉抽水換成勝率，再換算成單張地圖的勝率，用 Bradley–Terry 模型擬合出每隊的實力值。越新的賠率權重越高（每 3 個比賽日減半），已結束的比賽用收盤賠率。
-2. **蒙地卡羅模擬**：照 Valve 的瑞士輪規則（依 Buchholz 和種子配對，BO1／BO3）把剩下的比賽模擬 100 萬次，數你的作業有幾次過關。算完才顯示數字，之前顯示「計算中」。
+2. **蒙地卡羅模擬**：照 Valve 的瑞士輪規則（依 Buchholz 和種子配對，BO1／BO3）把剩下的比賽模擬 100 萬次，數你的作業有幾次過關。打開網站時先用 1 萬次馬上顯示，再在背景算到 100 萬次後替換；之後資料更新時，畫面保留原本的數字，新的 100 萬次算完才換上。
    模擬在你的瀏覽器裡跑，而且用固定的亂數種子，所以同樣的資料，每個人看到的數字都一樣。
 3. **比賽進行中**：免費資料拿不到滾球賠率，所以改從賽前勝率反推每回合的勝率，再依目前的地圖和回合比分算出整場勝率。回合之間並不完全獨立（經濟、氣勢），所以領先的效果打八折；0.8 這個數字是用 143 場比賽的實際結果校正出來的。
 4. **自動更新**：伺服器每分鐘檢查一次，依剩下的 API 額度決定多久抓一次賽程、比分和賠率。
@@ -87,7 +87,7 @@ Now tracking: **PGL Major Singapore 2026**.
 ### How the odds work
 
 1. **Odds to ratings**: each match's bookmaker odds (mostly Pinnacle) are de-vigged into a win chance and turned into a single-map win chance. A Bradley–Terry model then fits a rating for every team. Newer prices count more (weight halves every 3 match days), and finished matches use closing odds.
-2. **Monte Carlo**: the rest of the stage is simulated 1,000,000 times under Valve's Swiss rules (Buchholz and seed pairing, BO1/BO3), counting how often your picks pass. Numbers show up once the full run is done; until then the page says "Calculating".
+2. **Monte Carlo**: the rest of the stage is simulated 1,000,000 times under Valve's Swiss rules (Buchholz and seed pairing, BO1/BO3), counting how often your picks pass. When you open the site, a quick 10,000-run pass shows up first and the full run replaces it in the background; after that, new data shows up once its full run is done.
    The simulation runs in your browser with a fixed random seed, so everyone sees the same numbers for the same data.
 3. **Live matches**: the free data has no in-play odds, so the model works out a per-round win rate from the pre-match odds and computes the series win chance from the current map and round score. Rounds aren't fully independent (economy, momentum), so a lead counts for 80% of what the plain model says. The 0.8 was calibrated against the actual results of 143 matches.
 4. **Auto-updates**: the server checks every minute and paces how often it fetches fixtures, scores and odds to fit its API quota.

@@ -6,7 +6,8 @@
   const _t = (zh, vars) => I18N.t(zh, vars); // public/i18n.js
   const recText = (r) => `${r[0]}${I18N.lang === 'en' ? '-' : ':'}${r[1]}`; // a Swiss record: 1:2 in Chinese, 1-2 in English
   const pct = (p, d = 1) => (p == null ? '—' : `${(p * 100).toFixed(d)}%`);
-  const N_SIMS = 1000000; // runs per pass; the page shows 計算中 until the first pass is done
+  const N_SIMS = 1000000; // runs per pass
+  const N_QUICK = 10000; // the first pass when the page opens, shown at once until the first 1,000,000-run pass is done
   const N_HIST = 6000; // runs per step of the pass-chance replay (the trend chart)
   const POLL_MS = 60000;
   const CATS = ['w30', 'adv', 'l03'];
@@ -324,8 +325,9 @@
     renderSync();
   }
   // One pass per state, on the idle worker. The state and its result replace the displayed ones together when the
-  // pass is done; until the first one is, the page says 計算中. A state that arrives during a pass runs after it
-  // (only the newest). The promise settles once this state, or a newer one, is displayed.
+  // pass is done. When the page opens, a quick N_QUICK pass shows first and a full pass follows; later states only get
+  // a full pass, and the numbers on screen stay until it is done. A state that arrives during a pass runs after it
+  // (only the newest). The promise settles once this state, or a newer one, is displayed with a full pass.
   let simRunning = false;
   let simQueued = false;
   const simWaiters = [];
@@ -343,7 +345,7 @@
     app.simBusy = true;
     renderSync();
     if (!app.res) renderCalculating();
-    const m = await askOn(w, { type: 'run', state, N: N_SIMS });
+    const m = await askOn(w, { type: 'run', state, N: app.res ? N_SIMS : N_QUICK });
     simRunning = false;
     if (m.type === 'result') {
       app.state = state;
@@ -353,6 +355,7 @@
       if (!app.tab || !stageCfg(app.tab)) app.tab = defaultTab();
       renderAll();
       if (app.mode === 'edit') evalDraft();
+      if (m.result.N < N_SIMS) simQueued = true; // the quick first pass: the full one follows
     } else {
       console.error(m.error);
       if (w && w.dead) simQueued = true; // a worker died: run it again on what is left
@@ -363,7 +366,7 @@
     renderSync();
     for (const x of simWaiters.splice(0)) x.resolve();
   }
-  function renderCalculating() { // before the first pass is done
+  function renderCalculating() { // before the quick first pass is done
     $('#bracket').innerHTML = `<p class="empty calc">${_t('計算中…')}</p>`;
   }
   let pollTimer = null;

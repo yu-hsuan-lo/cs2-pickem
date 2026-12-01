@@ -74,10 +74,12 @@ for (const [name, viewport, touch] of [['desktop', { width: 1400, height: 1000 }
   const lines = [`${name}:`];
   const t0 = Date.now();
   await page.goto(base);
-  // the page says 計算中 until the first 1,000,000-run pass is done; the stage tabs appear with its result
-  const calc = await page.locator('#bracket .calc').count().catch(() => 0);
-  await page.waitForSelector('[data-tab]', { timeout: 180000 });
-  lines.push(`  first pass shown ${((Date.now() - t0) / 1000).toFixed(1)} s after loading${calc ? ' (計算中 shown before)' : ''}`);
+  // a quick 10,000-run pass shows first (the stage tabs appear with it), then the 1,000,000-run pass replaces it
+  await page.waitForSelector('[data-tab]', { timeout: 60000 });
+  lines.push(`  quick pass shown ${((Date.now() - t0) / 1000).toFixed(1)} s after loading`);
+  await page.waitForFunction(() => /1,000,000/.test(document.querySelector('#sync')?.textContent || ''), null, { timeout: 180000 })
+    .then(() => lines.push(`  full pass shown ${((Date.now() - t0) / 1000).toFixed(1)} s after loading`))
+    .catch(() => lines.push('  full pass still running after 3 min'));
   if (tab) await page.click(`[data-tab="${tab}"]`);
   const chart = page.locator('#left .trend-svg');
   try { await chart.waitFor({ timeout: 60000 }); } catch { console.log(`${name}: no trend chart appeared`); }
