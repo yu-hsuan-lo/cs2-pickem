@@ -42,12 +42,10 @@
   }
 
   function renderSync(meta) {
-    const q = meta.quota || {};
-    const perKey = Array.isArray(q.keys) && q.keys.length > 1
-      ? `（各金鑰 ${q.keys.map((k) => `${k.used}/${k.limit}`).join('、')}）` : '';
+    const q = meta.quota || {}; // per-key usage is in the OddsPapi 金鑰 card
     const pace = meta.pace
       ? `<br>更新速度 ×${meta.speed}：賽程每 ${meta.pace.fxGap} 分鐘，比賽中比分每 ${meta.pace.liveGap} 分鐘、每場最多 ${meta.pace.liveMax} 次` : '';
-    $('#syncInfo').innerHTML = `API 額度：${q.used ?? '—'} / ${q.limit ?? '—'}${perKey}　今天還可用：${meta.budgetLeftToday ?? '—'}${pace}<br>
+    $('#syncInfo').innerHTML = `API 額度：${q.used ?? '—'} / ${q.limit ?? '—'}　今天還可用：${meta.budgetLeftToday ?? '—'}${pace}<br>
       上次排程：${fmt(meta.lastRun)}　賽程：${fmt(meta.lastFixtures)}　賠率：${fmt(meta.lastOdds)}`;
     $('#log').textContent = (meta.log || []).map((l) => `${fmt(l.t)}  ${l.ep.padEnd(9)} ${String(l.st).padEnd(4)} ${l.note || ''}`).join('\n') || '還沒有紀錄';
   }
