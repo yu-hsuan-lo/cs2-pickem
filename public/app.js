@@ -51,6 +51,7 @@
   const liveWorkers = () => workers.filter((w) => !w.dead);
   let shownWorker = null; // the worker holding the samples of the displayed result
   let inlineCache = {};
+  let inlineLast = null;
   function loadCore() {
     return new Promise((resolve, reject) => {
       if (window.SimCore) { resolve(); return; }
@@ -68,7 +69,13 @@
       if (msg.type === 'run') {
         const { result, cache } = SC.runAll(msg.state, msg.N);
         inlineCache = cache;
+        inlineLast = result;
         return { type: 'result', result };
+      }
+      if (msg.type === 'rescore') {
+        if (!inlineLast) return { type: 'error', error: 'no run to rescore' };
+        inlineLast = SC.rescoreEntries(msg.state, inlineCache, inlineLast);
+        return { type: 'result', result: inlineLast };
       }
       if (msg.type === 'history') return { type: 'history', h: SC.stageHistory(msg.state, msg.stage, msg.N, msg.hist) };
       const C = inlineCache[msg.stage];
@@ -330,6 +337,7 @@
   // (only the newest). The promise settles once this state, or a newer one, is displayed with a full pass.
   let simRunning = false;
   let simQueued = false;
+  let simNoRescore = false;
   const simWaiters = [];
   function runSim() {
     const p = new Promise((resolve) => simWaiters.push({ v: app.v, resolve }));
@@ -340,12 +348,15 @@
     simRunning = true;
     simQueued = false;
     const state = app.latest;
+    // only the entries changed (an entry was saved or deleted): score them on the displayed samples, no new pass
+    const rescore = !simNoRescore && !!(app.res && app.res.N >= N_SIMS && sameSimInput(app.state, state) && (!shownWorker || !shownWorker.dead));
+    simNoRescore = false;
     const ws = liveWorkers();
-    const w = ws.find((x) => x !== shownWorker) || ws[0] || null; // null: the main thread
+    const w = rescore ? shownWorker : ws.find((x) => x !== shownWorker) || ws[0] || null; // null: the main thread
     app.simBusy = true;
     renderSync();
     if (!app.res) renderCalculating();
-    const m = await askOn(w, { type: 'run', state, N: app.res ? N_SIMS : N_QUICK });
+    const m = await askOn(w, rescore ? { type: 'rescore', state } : { type: 'run', state, N: app.res ? N_SIMS : N_QUICK });
     simRunning = false;
     if (m.type === 'result') {
       app.state = state;
@@ -358,7 +369,8 @@
       if (m.result.N < N_SIMS) simQueued = true; // the quick first pass: the full one follows
     } else {
       console.error(m.error);
-      if (w && w.dead) simQueued = true; // a worker died: run it again on what is left
+      if (rescore) { simNoRescore = true; simQueued = true; } // could not rescore: run a full pass instead
+      else if (w && w.dead) simQueued = true; // a worker died: run it again on what is left
       else app.error = _t('模擬失敗');
     }
     if (simQueued) { simPass(); return; }
@@ -366,6 +378,9 @@
     renderSync();
     for (const x of simWaiters.splice(0)) x.resolve();
   }
+  // everything the simulation reads, apart from the entries (and the version, which only seeds the random numbers)
+  const simInput = (s) => JSON.stringify([s.event, s.stages, s.fixtures, s.overrides, s.lpSeeds]);
+  const sameSimInput = (a, b) => !!(a && b) && simInput(a) === simInput(b);
   function renderCalculating() { // before the quick first pass is done
     $('#bracket').innerHTML = `<p class="empty calc">${_t('計算中…')}</p>`;
   }

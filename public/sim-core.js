@@ -940,5 +940,34 @@
     return { result: { ratings: R, stages, N }, cache };
   }
 
-  G.SimCore = { runAll, stageHistory, evalSwiss, evalPO, suggestSwiss, suggestPO, seriesP, devig, invSeries, prepare, fitRatings, matchDayIndexer, liveSeriesP, mapFrom, roundRate };
+  // Only the entries changed (one was added, edited or deleted): nothing the simulation depends on did, so the
+  // entries are scored on the samples of the last run (its cache and result) instead of simulating again. The
+  // what-if runs depend on the entries, so they are redone.
+  function rescoreEntries(state, cache, result) {
+    const R = result.ratings;
+    const base = ((state.v || 1) * 7919) >>> 0;
+    const entries = state.entries || [];
+    const stages = {};
+    for (const st of state.stages || []) {
+      const prev = result.stages[st.id];
+      if (!prev) continue;
+      const C = cache[st.id];
+      const mine = entries.filter((e) => e.stage === st.id);
+      if (!C) { // not ready: no samples yet
+        stages[st.id] = Object.assign({}, prev, { entries: mine.map((e) => ({ id: e.id, name: e.name, picks: e.picks, updatedAt: e.updatedAt, late: false, r: null })) });
+        continue;
+      }
+      const X = C.S || C.P;
+      const late = (e) => !!(X.firstStart && Date.parse(e.updatedAt) > Date.parse(X.firstStart));
+      const list = mine.map((e) => ({ id: e.id, name: e.name, picks: e.picks, updatedAt: e.updatedAt, late: late(e), r: C.S ? evalSwiss(C, e.picks) : evalPO(C, e.picks) }));
+      list.sort((x, y) => (y.r ? y.r.pPass : -1) - (x.r ? x.r.pPass : -1) || (y.r ? y.r.exp : 0) - (x.r ? x.r.exp : 0));
+      stages[st.id] = Object.assign({}, prev, {
+        entries: list,
+        whatIf: X.done || !mine.length ? [] : whatIf(state, st, X, R, Math.min(C.N, WHATIF_N), base + strHash(st.id), mine),
+      });
+    }
+    return { ratings: R, stages, N: result.N };
+  }
+
+  G.SimCore = { runAll, rescoreEntries, stageHistory, evalSwiss, evalPO, suggestSwiss, suggestPO, seriesP, devig, invSeries, prepare, fitRatings, matchDayIndexer, liveSeriesP, mapFrom, roundRate };
 })(typeof self !== 'undefined' ? self : globalThis);

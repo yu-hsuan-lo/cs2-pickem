@@ -28,7 +28,9 @@ set -a; . ./.env; set +a; npx wrangler deploy # 或用 .env 裡的 CLOUDFLARE_AP
 ## 架構
 
 - **前端**：`public/`，純 HTML/CSS/JS，沒有框架也不用建置。
-  - 模擬在瀏覽器的 Web Worker 裡跑（`sim-core.js`、`sim-worker.js`）。
+  - 模擬在瀏覽器的 Web Worker 裡跑（`sim-core.js`、`sim-worker.js`）。兩個 worker 輪流：新的一輪交給閒著的那個，保有畫面結果的那個負責拖拉試算、推薦作業和走勢重播。
+  - 打開網站時先跑 1 萬次馬上顯示，再跑 100 萬次替換。之後比賽、賠率等有變時才重跑 100 萬次，畫面保留舊結果直到算完。
+  - 只有作業變了（新增、修改、刪除）時不重跑，用畫面那份樣本重新算分（`rescoreEntries`），所以儲存作業後幾乎馬上就會顯示。
   - 中英文、深淺色見〈語言與主題〉。
 - **後端**：`src/worker.js`，Cloudflare Worker 加 D1 資料庫。
   - 靜態檔由 Cloudflare 直接送出，不經過 Worker；Worker 只處理 `/api/*` 和 `/logos/*`。

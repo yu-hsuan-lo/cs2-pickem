@@ -2,6 +2,7 @@
 importScripts('sim-core.js');
 
 let cache = {};
+let last = null; // the result that goes with `cache`
 
 self.onmessage = (e) => {
   const msg = e.data || {};
@@ -10,6 +11,14 @@ self.onmessage = (e) => {
       const t0 = Date.now();
       const { result, cache: c } = self.SimCore.runAll(msg.state, msg.N);
       cache = c;
+      last = result;
+      result.ms = Date.now() - t0;
+      self.postMessage({ type: 'result', id: msg.id, result });
+    } else if (msg.type === 'rescore') { // only the entries changed: score them on the samples kept from the last run
+      if (!last) { self.postMessage({ type: 'error', id: msg.id, error: 'no run to rescore' }); return; }
+      const t0 = Date.now();
+      const result = self.SimCore.rescoreEntries(msg.state, cache, last);
+      last = result;
       result.ms = Date.now() - t0;
       self.postMessage({ type: 'result', id: msg.id, result });
     } else if (msg.type === 'eval') {
