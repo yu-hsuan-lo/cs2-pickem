@@ -783,7 +783,7 @@
 
   function formHtml() {
     return `<input class="field" id="fName" maxlength="20" placeholder="${_t('你的名字（公開顯示）')}" value="${esc(app.formName)}" autocomplete="nickname">
-      <input class="field" id="fPin" maxlength="12" type="password" placeholder="${app.edit ? _t('你的 PIN') : _t('設定 PIN（4–12 字，修改時要用）')}" value="${esc(app.formPin)}" autocomplete="off">
+      <input class="field pin" id="fPin" maxlength="12" type="text" placeholder="${app.edit ? _t('你的 PIN') : _t('設定 PIN（4–12 字，修改時要用）')}" value="${esc(app.formPin)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
       <div class="row2"><button class="btn primary" data-act="save">${app.edit ? _t('儲存修改') : _t('儲存作業')}</button><button class="btn" data-act="cancel">${_t('取消')}</button></div>
       ${app.edit ? `<button class="linkbtn danger" data-act="delete" style="margin-top:8px">${_t('刪除這份作業')}</button>` : `<p class="hint">${_t('請照你在遊戲內實際填的作業輸入。之後修改或刪除需要 PIN。')}</p>`}`;
   }
@@ -792,7 +792,7 @@
     const d = draft();
     if (cfg.type !== 'swiss') {
       return `<div class="panel"><p class="hint" style="margin-top:0">${_t('點對戰表裡的隊伍選勝方：先選 4 個八強勝方，四強從你選的隊伍裡挑，再挑冠軍。')}</p>
-        <div class="row2"><button class="btn" data-act="suggest">${_t('推薦作業')}</button><button class="btn" data-act="clear">${_t('清除')}</button></div>${formHtml()}</div>`;
+        <div class="row2">${suggestBtn()}<button class="btn" data-act="clear">${_t('清除')}</button></div>${formHtml()}</div>`;
     }
     const T = st.teams;
     const order = T.map((t, i) => i).sort((a, b) => T[a].seed - T[b].seed);
@@ -810,7 +810,7 @@
       <div class="pool-title"><span>${_t('拖動隊伍做出選擇')}</span><span>${draftCount('swiss', d)}/10</span></div>
       <div class="pool-grid droppable" data-drop="pool">${pool}</div>
       <p class="hint">${_t('把隊伍拖到 3:0／3:1 3:2／0:3 的圓圈；手機長按隊伍即可拖動，也可以先點隊伍再點圓圈。點圓圈裡的隊伍可移除。')}</p>
-      <div class="row2"><button class="btn" data-act="suggest">${_t('推薦作業')}</button><button class="btn" data-act="clear">${_t('清除')}</button></div>
+      <div class="row2">${suggestBtn()}<button class="btn" data-act="clear">${_t('清除')}</button></div>
       ${formHtml()}
     </div>`;
   }
@@ -1166,10 +1166,23 @@
     renderAll();
   }
 
+  // The search takes a second or more on the 1,000,000-run samples: the button says 計算中 meanwhile.
+  function suggestBtn() {
+    return `<button class="btn" data-act="suggest"${app.suggesting ? ' disabled' : ''}>${app.suggesting ? _t('計算中…') : _t('推薦作業')}</button>`;
+  }
+  const redrawSuggest = () => { for (const b of document.querySelectorAll('[data-act="suggest"]')) b.outerHTML = suggestBtn(); };
   async function suggest() {
-    const m = await ask({ type: 'suggest', stage: app.tab });
+    if (app.suggesting) return;
+    const stage = app.tab;
+    app.suggesting = true;
+    redrawSuggest();
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); // paint it first (matters without a worker)
+    const m = await ask({ type: 'suggest', stage });
+    app.suggesting = false;
+    redrawSuggest();
     if (!m.picks) { toast(_t('目前無法推薦'), true); return; }
-    app.drafts[app.tab] = m.picks;
+    if (app.tab !== stage || app.mode !== 'edit') return; // the user moved on meanwhile
+    app.drafts[stage] = m.picks;
     afterDraftChange();
     toast(_t('已填入模擬中通過機率最高的組合'));
   }

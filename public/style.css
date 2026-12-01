@@ -169,6 +169,8 @@ h1 { font-size: 17px; margin: 0; letter-spacing: 0.04em; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 .field { width: 100%; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg); margin-top: 8px; }
 .field:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* the PIN is a text field shown as dots: a password field makes browsers offer to save it and warn about leaked passwords */
+.field.pin { -webkit-text-security: disc; }
 .hint { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
 
 /* ---------- team badge (name abbreviation, not an official logo) ---------- */
