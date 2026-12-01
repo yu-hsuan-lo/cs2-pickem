@@ -207,6 +207,7 @@ h1 { font-size: 17px; margin: 0; letter-spacing: 0.04em; }
 .ms small { display: block; font-size: 10px; font-weight: 600; opacity: 0.75; }
 .ms .pr { color: var(--text); font-weight: 700; font-size: 12px; }
 .ms .pr em { font-style: normal; color: var(--muted); margin: 0 1px; }
+.ms .pr.nd { color: var(--muted); font-size: 11px; }
 .ms .live { color: var(--hit); }
 .ms .src { display: block; font-style: normal; font-size: 10px; color: var(--accent); }
 .mt.empty .ms { color: var(--line2); font-weight: 600; font-size: 11px; }

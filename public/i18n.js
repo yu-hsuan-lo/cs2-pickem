@@ -101,6 +101,8 @@
     '收盤賠率': 'Closing odds',
     '最新賠率': 'Latest odds',
     '模型估計': 'Model estimate',
+    '無資料': 'No data',
+    '還沒有賠率，{t} 這屆還沒有比賽資料': "No odds yet, and {t} hasn't played at this Major",
     '點一下看每張地圖比分': 'Click for map scores',
     '大比分 {s}': 'Series {s}',
     '地圖 {n}': 'Map {n}',

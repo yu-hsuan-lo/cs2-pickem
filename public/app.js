@@ -443,6 +443,7 @@
   // the map-by-map card (openMaps).
   const hasMaps = (m) => !!(m && m.winner && m.maps && m.maps.includes(','));
   const isLive = (m) => !!(m && !m.winner && m.live);
+  const noData = (m) => !!(m && !m.winner && m.noData && m.noData.length);
   const POP_ATTR = ' tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false"';
   const mapsAttr = (m) => (hasMaps(m)
     ? ` data-maps="${esc(m.maps)}" data-names="${esc(m.mapNames || '')}" data-a="${esc(m.a)}" data-b="${esc(m.b)}" data-score="${esc(m.score || '')}"${POP_ATTR}`
@@ -528,11 +529,14 @@
       const sub = lv
         ? (m.bo > 1 ? `${lv.s1}:${lv.s2}${lv.r1 + lv.r2 > 0 ? `<i>${lv.r1}:${lv.r2}</i>` : ''}` : `${lv.r1}:${lv.r2}`)
         : started ? _t('進行中') : esc(fmtTiny(m.start));
-      mid = `<span class="pr">${Math.round(m.p * 100)}<em>:</em>${Math.round((1 - m.p) * 100)}</span><small class="${started || lv ? 'live' : ''}">${sub}</small>`;
+      // no odds yet and a team without any data: the model's number would only be a default, so none is shown
+      const pr = noData(m) ? `<span class="pr nd">${_t('無資料')}</span>` : `<span class="pr">${Math.round(m.p * 100)}<em>:</em>${Math.round((1 - m.p) * 100)}</span>`;
+      mid = `${pr}<small class="${started || lv ? 'live' : ''}">${sub}</small>`;
     }
     const srcName = _t({ closing: _t('收盤賠率'), latest: _t('最新賠率'), model: _t('模型估計') }[m.pSrc] || '');
     const odds = m.o1 ? `\n${m.oddsBook || ''} ${m.o1} / ${m.o2}` : '';
-    const head = m.pSrc === 'live' ? liveTitle(m).slice(1) : `${srcName} ${Math.round(m.p * 100)}% : ${Math.round((1 - m.p) * 100)}%`;
+    const head = noData(m) ? `${_t('無資料')}${_t('：')}${_t('還沒有賠率，{t} 這屆還沒有比賽資料', { t: m.noData.join(' / ') })}`
+      : m.pSrc === 'live' ? liveTitle(m).slice(1) : `${srcName} ${Math.round(m.p * 100)}% : ${Math.round((1 - m.p) * 100)}%`;
     const clickable = hasMaps(m) || isLive(m);
     const title = `${m.a} vs ${m.b} · BO${m.bo}\n${head}${odds}\n${fmtTime(m.start)}${clickable ? `\n${_t('點一下看每張地圖比分')}` : ''}`;
     return `<div class="mt${clickable ? ' has-maps' : ''}" title="${esc(title)}"${mapsAttr(m)}><span class="s ${done ? (aw ? 'win' : 'lose') : ''}">${badge(m.a)}</span><span class="ms">${mid}</span><span class="s ${done ? (bw ? 'win' : 'lose') : ''}">${badge(m.b)}</span></div>`;
@@ -645,7 +649,7 @@
       const inf = isPick ? info[`${kind}|${name}`] : null;
       const mark = inf ? (inf.state === 'hit' ? '<i class="mark ok">✓</i>' : inf.state === 'miss' ? '<i class="mark bad">✕</i>' : '') : '';
       let val = '';
-      if (m && m.winner && m.score) { const [s1, s2] = m.score.split(':'); val = esc(m.a === name ? s1 : s2); } else if (m) val = pct(m.a === name ? m.p : 1 - m.p, 0);
+      if (m && m.winner && m.score) { const [s1, s2] = m.score.split(':'); val = esc(m.a === name ? s1 : s2); } else if (m) val = noData(m) ? '—' : pct(m.a === name ? m.p : 1 - m.p, 0);
       const data = editing ? ` data-po="${kind}" data-slot="${slot}" data-t="${T.indexOf(name)}"` : '';
       return `<div class="pr-row${isPick ? ' picked' : ''}${won ? ' win' : ''}${lost ? ' lose' : ''}${pred ? ' pred' : ''}"${data}>${badge(name)}<span class="pn">${esc(name)}</span><span class="pv">${mark}${val}</span></div>`;
     };

@@ -694,9 +694,12 @@
     return X.matches.map((m) => {
       const a = X.teams[m.a], b = X.teams[m.b];
       const model = seriesP(sig((R[a] || 0) - (R[b] || 0)), m.bo || 1);
+      // no price yet and a team with no rating (no priced match at this event): the model's number is only the
+      // average-team default, so the page shows 無資料 instead (the simulation still has to use it)
+      const noData = !(m.o1 > 1 && m.o2 > 1) && m.winner < 0 ? [a, b].filter((t) => t && R[t] == null) : [];
       return {
         id: m.id, round: m.round, a, b, bo: m.bo, start: m.start, status: m.status,
-        p: m.pA != null ? m.pA : model, pSrc: m.pLive ? 'live' : m.pA != null ? (m.oddsKind || 'latest') : 'model',
+        p: m.pA != null ? m.pA : model, pSrc: m.pLive ? 'live' : m.pA != null ? (m.oddsKind || 'latest') : 'model', noData,
         pPre: m.pLive ? m.pPre : null, live: m.live || null,
         o1: m.o1, o2: m.o2, oddsAt: m.oddsAt, oddsBook: m.oddsBook,
         winner: m.winner >= 0 ? X.teams[m.winner] : null, src: m.src, score: m.score, detail: m.detail || null, maps: m.maps || null, mapNames: m.mapNames || null,
