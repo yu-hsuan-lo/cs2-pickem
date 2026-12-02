@@ -483,14 +483,21 @@
     const pass = w && w.pass[view.entry.id];
     return pass && pass[0] != null && pass[1] != null ? { w, pass, cur: view.r.pPass, entry: view.entry, cfg } : null;
   }
-  // A change within two standard errors of the what-if run (n runs per side) has no reliable direction: it is
-  // shown as ±size, without ▲▼.
-  function whatIfDelta(d, v, n) {
-    const noise = 2 * Math.sqrt((2 * v * (1 - v)) / (n || 10000));
-    if (Math.abs(d) < 0.0005) return '<span class="td">±0</span>';
-    if (Math.abs(d) < noise) return `<span class="td" title="${_t('差距在模擬誤差內，方向不可靠')}">±${Math.abs(d * 100).toFixed(1)}</span>`;
-    return `<span class="td ${d > 0 ? 'up' : 'down'}">${deltaText(d)}</span>`;
+  // A change within two standard errors (se) has no reliable direction: it is shown as ±size, without ▲▼ or colour.
+  // Used by the what-if list and the trend chart.
+  function deltaParts(d, se) {
+    if (Math.abs(d) < 0.0005) return { cls: 'td', text: '±0', title: '' };
+    if (Math.abs(d) < 2 * se) return { cls: 'td', text: `±${Math.abs(d * 100).toFixed(1)}`, title: _t('差距在模擬誤差內，方向不可靠') };
+    return { cls: `td ${d > 0 ? 'up' : 'down'}`, text: deltaText(d), title: '' };
   }
+  function deltaSpan(d, se) {
+    const x = deltaParts(d, se);
+    return `<span class="${x.cls}"${x.title ? ` title="${esc(x.title)}"` : ''}>${x.text}</span>`;
+  }
+  // the standard error of the change between two chances from runs of n1 and n2
+  const changeSe = (v1, n1, v2, n2) => Math.sqrt((v1 * (1 - v1)) / n1 + (v2 * (1 - v2)) / n2);
+  // what-if: both sides of the match and the current chance come from runs of about n
+  const whatIfDelta = (d, v, n) => deltaSpan(d, changeSe(v, n || 10000, v, n || 10000));
   function whatIfRows(x, m) {
     const row = (team, p, v) => `<div class="wi-r"><span class="wi-t">${_t('{team} 贏', { team: esc(team) })}<small>${_t('勝率 {p}', { p: pct(p, 0) })}</small></span><b>${pct(v, 1)}</b>${whatIfDelta(v - x.cur, v, x.w.n)}</div>`;
     return row(x.w.a, x.w.p, x.pass[0]) + row(x.w.b, 1 - x.w.p, x.pass[1]) + (m && m.live ? `<p class="wi-live">${esc(liveLine(m))}</p>` : '');
@@ -890,10 +897,12 @@
       return `<div class="panel trend"><div class="card-head"><h2>${_t('通過機率走勢')}</h2><span class="muted">${_t('計算中…')}</span></div><div class="trend-wait"></div></div>`;
     }
     if (!h || !h.steps.length || !h.p[entry.id]) return '';
-    const pts = h.p[entry.id].map((v, i) => ({ v, step: i ? h.steps[i - 1] : null }));
+    // n = runs behind each point: N_HIST for the replay, the main pass for the current chance
+    const pts = h.p[entry.id].map((v, i) => ({ v, step: i ? h.steps[i - 1] : null, n: N_HIST }));
     const cur = entry.r ? (certainty(entry.r, cfg.type) === 'ok' ? 1 : certainty(entry.r, cfg.type) === 'bad' ? 0 : entry.r.pPass) : null;
     const live = ((stageRes(app.tab) || {}).matches || []).some((m) => m.live && !m.winner);
-    if (cur != null) { if (live) pts.push({ v: cur, now: true }); else pts[pts.length - 1].v = cur; }
+    const curN = (app.res && app.res.N) || N_SIMS;
+    if (cur != null) { if (live) pts.push({ v: cur, now: true, n: curN }); else Object.assign(pts[pts.length - 1], { v: cur, n: curN }); }
     const first = pts.findIndex((x) => x.v != null);
     if (first < 0) return '';
     const n = pts.length;
@@ -921,8 +930,7 @@
     // one row per map (and the live score now), newest first; each change counts from the point before it
     const rows = pts.map((p, k) => {
       if (k <= first) return '';
-      const d = p.v - pts[k - 1].v;
-      return `<li><span class="tm">${p.now ? _t('現在（比賽進行中）') : `${esc(roundName(p.step.round))} · ${stepText(p.step, true)}`}</span><span class="tv">${pct(p.v, 0)}</span><span class="td ${d > 0.0005 ? 'up' : d < -0.0005 ? 'down' : ''}">${deltaText(d)}</span></li>`;
+      return `<li><span class="tm">${p.now ? _t('現在（比賽進行中）') : `${esc(roundName(p.step.round))} · ${stepText(p.step, true)}`}</span><span class="tv">${pct(p.v, 0)}</span>${trendDelta(p, pts[k - 1], deltaSpan)}</li>`;
     }).reverse().join('');
     const results = h.steps.filter((x) => x.kind === 'result').length;
     return `<div class="panel trend">
@@ -943,6 +951,9 @@
     if (Math.abs(d) < 0.0005) return '±0';
     return `${d > 0 ? '▲' : '▼'}${Math.abs(d * 100).toFixed(1)}`;
   }
+  // a trend point's change from the one before it; the replay's points share one random stream, but that takes
+  // only about a tenth off the noise of a change, so the two points count as separate runs
+  const trendDelta = (p, prev, fmt) => fmt(p.v - prev.v, changeSe(p.v, p.n, prev.v, prev.n));
   // "A vs B · 地圖 1 13:8，總比分 1:0" for a map, "A 2:1 B · 地圖 3 13:11" for the map that decided the series
   function stepText(s, html) {
     const e = html ? esc : (x) => x;
@@ -978,10 +989,11 @@
     val.textContent = pct(q.v, 1);
     top.appendChild(val);
     if (prev && prev.v != null) {
-      const d = q.v - prev.v;
+      const x = trendDelta(q, prev, deltaParts);
       const ds = document.createElement('span');
-      ds.className = `td ${d > 0.0005 ? 'up' : d < -0.0005 ? 'down' : ''}`;
-      ds.textContent = deltaText(d);
+      ds.className = x.cls;
+      ds.textContent = x.text;
+      if (x.title) ds.title = x.title;
       top.appendChild(ds);
     }
     const sub = document.createElement('small');
