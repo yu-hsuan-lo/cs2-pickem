@@ -899,7 +899,8 @@
     if (!h || !h.steps.length || !h.p[entry.id]) return '';
     // n = runs behind each point: N_HIST for the replay, the main pass for the current chance
     const pts = h.p[entry.id].map((v, i) => ({ v, step: i ? h.steps[i - 1] : null, n: N_HIST }));
-    const cur = entry.r ? (certainty(entry.r, cfg.type) === 'ok' ? 1 : certainty(entry.r, cfg.type) === 'bad' ? 0 : entry.r.pPass) : null;
+    const curOf = (e) => (e.r ? (certainty(e.r, cfg.type) === 'ok' ? 1 : certainty(e.r, cfg.type) === 'bad' ? 0 : e.r.pPass) : null);
+    const cur = curOf(entry);
     const live = ((stageRes(app.tab) || {}).matches || []).some((m) => m.live && !m.winner);
     const curN = (app.res && app.res.N) || N_SIMS;
     if (cur != null) { if (live) pts.push({ v: cur, now: true, n: curN }); else Object.assign(pts[pts.length - 1], { v: cur, n: curN }); }
@@ -912,6 +913,18 @@
     const shown = pts.slice(first);
     const line = shown.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('');
     const area = `${line}L${shown[shown.length - 1].x.toFixed(1)},${y(0)}L${shown[0].x.toFixed(1)},${y(0)}Z`;
+    // on someone's entry, the site's own picks in the same stage as a dashed line to compare with, point for point
+    const site = entry.name === SITE_ENTRY ? null : ((stageRes(app.tab) || {}).entries || []).find((e) => e.name === SITE_ENTRY);
+    let sp = site && h.p[site.id] ? h.p[site.id].map((v) => ({ v })) : null;
+    if (sp) {
+      const sc = curOf(site);
+      if (pts[n - 1].now) sp.push({ v: sc }); else if (sc != null) sp[sp.length - 1].v = sc;
+      if (sp.length !== n) sp = null;
+    }
+    if (sp) sp.forEach((p, i) => { p.x = x(i); p.y = p.v == null ? null : y(p.v); });
+    const sShown = sp ? sp.filter((p, i) => i >= first && p.v != null) : [];
+    const sLine = sShown.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('');
+    const sLast = sp && sp[n - 1].v != null ? sp[n - 1] : null;
     // a hairline where each round starts (its first event; results come in end order, so rounds can overlap a little)
     // and the round's name under the stretch until the next one starts
     const roundName = (r) => (cfg.type === 'swiss' ? `R${r}` : I18N.lang === 'en' ? { 1: 'QF', 2: 'SF', 3: 'Final' }[r] || '' : { 1: _t('八強'), 2: _t('四強'), 3: _t('決賽') }[r] || '');
@@ -926,20 +939,28 @@
     });
     const grid = [0, 0.5, 1].map((v) => `<line class="tg" x1="${TL}" x2="${TW - TR}" y1="${y(v)}" y2="${y(v)}"/><text class="tl" x="${TL - 5}" y="${y(v) + 3.5}" text-anchor="end">${v * 100}%</text>`).join('');
     const last = pts[n - 1];
-    trend = { pts, first };
+    trend = { pts, first, sp: sShown.length ? sp : null };
     // one row per map (and the live score now), newest first; each change counts from the point before it
     const rows = pts.map((p, k) => {
       if (k <= first) return '';
       return `<li><span class="tm">${p.now ? _t('現在（比賽進行中）') : `${esc(roundName(p.step.round))} · ${stepText(p.step, true)}`}</span><span class="tv">${pct(p.v, 0)}</span>${trendDelta(p, pts[k - 1], deltaSpan)}</li>`;
     }).reverse().join('');
     const results = h.steps.filter((x) => x.kind === 'result').length;
+    const label = sShown.length
+      ? _t('{n} 的通過機率走勢，從 {a} 到 {b}；{s}從 {c} 到 {d}', { n: entryName(entry.name), a: pct(pts[first].v, 0), b: pct(last.v, 0), s: entryName(SITE_ENTRY), c: pct(sShown[0].v, 0), d: pct(sShown[sShown.length - 1].v, 0) })
+      : entry.name === SITE_ENTRY ? _t('網站最佳預測的通過機率走勢，從 {a} 到 {b}', { a: pct(pts[first].v, 0), b: pct(last.v, 0) })
+        : _t('{n} 的通過機率走勢，從 {a} 到 {b}', { n: entryName(entry.name), a: pct(pts[first].v, 0), b: pct(last.v, 0) });
+    const key = sShown.length ? `<div class="trend-key" aria-hidden="true"><span><i></i><em>${esc(entryName(entry.name))}</em></span><span class="k2"><i></i><em>${esc(entryName(SITE_ENTRY))}</em></span></div>` : '';
     return `<div class="panel trend">
       <div class="card-head"><h2>${_t('通過機率走勢')}</h2><span class="muted">${_t('{n} 場已打完', { n: results })}</span></div>
       <div class="trend-read" aria-live="polite"></div>
-      <svg class="trend-svg" viewBox="0 0 ${TW} ${TH}" role="img" aria-label="${esc(_t('{n} 的通過機率走勢，從 {a} 到 {b}', { n: entryName(entry.name), a: pct(pts[first].v, 0), b: pct(last.v, 0) }))}">
+      ${key}
+      <svg class="trend-svg" viewBox="0 0 ${TW} ${TH}" role="img" aria-label="${esc(label)}">
         ${grid}${axis}
-        <path class="tarea" d="${area}"/><path class="tline" d="${line}"/>
+        <path class="tarea" d="${area}"/>${sLine ? `<path class="tline2" d="${sLine}"/>` : ''}<path class="tline" d="${line}"/>
         <line class="tx" x1="0" x2="0" y1="${TT}" y2="${y(0)}" visibility="hidden"/>
+        ${sLine ? '<circle class="tdot2 thov2" r="3" cx="0" cy="0" visibility="hidden"/>' : ''}
+        ${sLast ? `<circle class="tdot2" r="3" cx="${sLast.x.toFixed(1)}" cy="${sLast.y.toFixed(1)}"/>` : ''}
         <circle class="tdot thov" r="4" cx="0" cy="0" visibility="hidden"/>
         <circle class="tdot" r="4" cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}"/>
         <rect class="thit" x="${TL - 6}" y="0" width="${TW - TL - TR + 12}" height="${TH}"/>
@@ -977,11 +998,18 @@
     const p = trend.pts[k];
     const hov = k != null && k !== trend.pts.length - 1;
     const q = p || trend.pts[trend.pts.length - 1];
-    const prev = trend.pts[(p ? k : trend.pts.length - 1) - 1];
+    const qi = p ? k : trend.pts.length - 1;
+    const prev = trend.pts[qi - 1];
+    const s = trend.sp && trend.sp[qi] && trend.sp[qi].v != null ? trend.sp[qi] : null; // the site's picks at this point
     for (const el of [$('.tx', svg), $('.thov', svg)]) el.setAttribute('visibility', hov ? 'visible' : 'hidden');
     if (hov) {
       $('.tx', svg).setAttribute('x1', q.x); $('.tx', svg).setAttribute('x2', q.x);
       $('.thov', svg).setAttribute('cx', q.x); $('.thov', svg).setAttribute('cy', q.y);
+    }
+    const sh = $('.thov2', svg);
+    if (sh) {
+      sh.setAttribute('visibility', hov && s ? 'visible' : 'hidden');
+      if (hov && s) { sh.setAttribute('cx', s.x); sh.setAttribute('cy', s.y); }
     }
     read.textContent = '';
     const top = document.createElement('div');
@@ -996,9 +1024,14 @@
       if (x.title) ds.title = x.title;
       top.appendChild(ds);
     }
+    if (s) {
+      const sv = document.createElement('span');
+      sv.className = 'ts';
+      sv.textContent = `${entryName(SITE_ENTRY)} ${pct(s.v, 1)}`;
+      top.appendChild(sv);
+    }
     const sub = document.createElement('small');
-    const idx = trend.pts.indexOf(q);
-    sub.textContent = q.now ? _t('現在（比賽進行中）') : idx === 0 ? _t('開打前') : stepText(q.step, false);
+    sub.textContent = q.now ? _t('現在（比賽進行中）') : qi === 0 ? _t('開打前') : stepText(q.step, false);
     read.append(top, sub);
   }
   function bindTrend() {

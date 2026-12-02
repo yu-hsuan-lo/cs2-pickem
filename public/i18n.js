@@ -174,6 +174,8 @@
     '計算中…': 'Calculating…',
     '{n} 場已打完': '{n} matches played',
     '{n} 的通過機率走勢，從 {a} 到 {b}': '{n}’s odds over time, from {a} to {b}',
+    '{n} 的通過機率走勢，從 {a} 到 {b}；{s}從 {c} 到 {d}': '{n}’s odds over time, from {a} to {b}; {s} from {c} to {d}',
+    '網站最佳預測的通過機率走勢，從 {a} 到 {b}': 'Odds over time for the site’s best picks, from {a} to {b}',
     '每場變化': 'Map by map',
     ' 結束': ' done',
     '，總比分 {s}': ', series {s}',
