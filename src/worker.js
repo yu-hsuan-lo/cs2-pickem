@@ -659,6 +659,19 @@ async function sync(env, { force = false } = {}) {
   }
 
   // 3) winners from scores (only matches that are over and have no winner yet)
+  // A finished fixture's result can lag behind its maps (Aurora vs 1win, 2026-12-02: reported over at 0:1 while the
+  // live polls had already seen 1win take Map 2, a 2:0). A score counts only when the winner has the maps a stage of
+  // best-of-threes needs (Stage 3, the playoffs: at least 2) and it covers every map the live polls saw played or in
+  // progress; otherwise the try is spent and the score asked again, and once the tries run out the match is stuck
+  // and Liquipedia fills it in (lpStep).
+  const stageAt = (f) => STAGES.find((s) => startMs(f) >= Date.parse(s.from) && startMs(f) < Date.parse(s.to));
+  const fullScore = (f, sc) => {
+    const s = stageAt(f);
+    const need = s && (s.allBo3 || s.type === 'playoffs') ? 2 : 1;
+    const lv = liveMap[f.id];
+    const seen = lv && lv.s1 != null ? lv.s1 + lv.s2 + (lv.r1 + lv.r2 > 0 ? 1 : 0) : 0;
+    return Math.max(sc.s1, sc.s2) >= need && sc.s1 + sc.s2 >= seen;
+  };
   const scoreCands = fixtures
     .filter((f) => f.status !== 3 && !f.winner && startMs(f) < now && scoreIsFinal(f.status, f.start_time, now)
       && (f.score_tries || 0) < (f.status === 2 ? Math.round(HOUR / P.finalGap) : 3)
@@ -670,7 +683,8 @@ async function sync(env, { force = false } = {}) {
     await sleep(1100);
     const r = await api(key, '/scores', { fixtureId: f.id });
     const sc = r.status === 200 ? parseScores(r.json) : null;
-    if (sc && sc.winner) {
+    const partial = !!(sc && sc.winner && !fullScore(f, sc));
+    if (sc && sc.winner && !partial) {
       await env.DB.prepare(`UPDATE fixtures SET winner = ?, score = ?, detail = ?, maps = ?, wsrc = 'api', score_tries = COALESCE(score_tries, 0) + 1, score_tried_at = ?
         WHERE id = ? AND (wsrc IS NULL OR wsrc = 'api')`).bind(sc.winner, `${sc.s1}:${sc.s2}`, sc.detail, sc.mapScores, iso(now), f.id).run();
       f.winner = sc.winner;
@@ -678,7 +692,7 @@ async function sync(env, { force = false } = {}) {
     } else {
       await env.DB.prepare('UPDATE fixtures SET score_tries = COALESCE(score_tries, 0) + 1, score_tried_at = ? WHERE id = ?').bind(iso(now), f.id).run();
     }
-    log('scores', r.status, `${f.p1} vs ${f.p2}${sc ? ` ${sc.s1}:${sc.s2}` : ''}`);
+    log('scores', r.status, `${f.p1} vs ${f.p2}${sc ? ` ${sc.s1}:${sc.s2}` : ''}${partial ? '（比分不完整，稍後再查）' : ''}`);
   }
 
   // 4) pre-match odds for upcoming fixtures (one request covers the whole tournament)

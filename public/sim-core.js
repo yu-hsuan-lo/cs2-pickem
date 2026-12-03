@@ -194,6 +194,7 @@
     for (const m of matches) {
       m.pool = recBefore(m.a, m.round) || recBefore(m.b, m.round);
       let bo = boFromScore(m.score);
+      if (st.allBo3 && bo === 1) bo = 3; // a stage of best-of-threes: a 1:0 is a result that came in short, not a BO1
       if (!bo) {
         if (st.allBo3) bo = 3;
         else {
