@@ -176,6 +176,8 @@
     '{n} 的通過機率走勢，從 {a} 到 {b}': '{n}’s odds over time, from {a} to {b}',
     '{n} 的通過機率走勢，從 {a} 到 {b}；{s}從 {c} 到 {d}': '{n}’s odds over time, from {a} to {b}; {s} from {c} to {d}',
     '網站最佳預測的通過機率走勢，從 {a} 到 {b}': 'Odds over time for the site’s best picks, from {a} to {b}',
+    '網站在這個階段開打前用「推薦作業」選出的組合，不是玩家填的作業，也不列入排名。': 'The site’s own picks, made with Suggest picks before the stage started. Not a player’s entry, and not ranked.',
+    '網站開打前推薦的組合，不列入排名': 'The site’s suggested picks from before the stage started. Not ranked',
     '每場變化': 'Map by map',
     ' 結束': ' done',
     '，總比分 {s}': ', series {s}',

@@ -308,7 +308,7 @@ h1 { font-size: 17px; margin: 0; letter-spacing: 0.04em; }
 .lb-row:hover { background: var(--row-hover); }
 .lb-row.sel { box-shadow: inset 0 0 0 1px var(--accent); }
 .lb-row .rk { color: var(--muted); font-weight: 800; }
-.lb-row:first-child .rk { color: var(--accent); }
+.lb-row .rk.rk1 { color: var(--accent); }
 .lb-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .lb-row .nm em { font-style: normal; font-size: 10px; color: var(--accent-ink); background: var(--accent); border-radius: 3px; padding: 0 4px; margin-left: 5px; vertical-align: 1px; }
 .lb-row .pp { font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -391,6 +391,10 @@ body.touch-dragging { overscroll-behavior: none; }
 /* the light panels need a stronger fill to show the pass chance */
 :root[data-theme="light"] .lb-row { background: linear-gradient(90deg, rgba(240, 150, 30, 0.62) 0 var(--p, 0%), var(--panel2) var(--p, 0%) 100%); }
 :root[data-theme="light"] .lb-row:hover { background: linear-gradient(90deg, rgba(240, 150, 30, 0.75) 0 var(--p, 0%), var(--row-hover) var(--p, 0%) 100%); }
+/* the site's own picks: a reference row, not a player's entry; grey and dashed like its line on the trend chart */
+:root .lb .lb-row.site { background: linear-gradient(90deg, rgb(var(--ov) / 0.10) 0 var(--p, 0%), transparent var(--p, 0%) 100%); outline: 1px dashed var(--line2); outline-offset: -1px; }
+:root .lb .lb-row.site:hover { background: linear-gradient(90deg, rgb(var(--ov) / 0.16) 0 var(--p, 0%), var(--row-hover) var(--p, 0%) 100%); }
+.lb-row.site .nm, .lb-row.site .pp { color: var(--muted); }
 /* projected (not yet drawn) matchups */
 .mt.proj { opacity: 0.6; outline: 1px dashed rgb(var(--ov) / 0.2); outline-offset: -2px; border-radius: 8px; cursor: help; }
 .mt.proj .badge { filter: saturate(0.7); }

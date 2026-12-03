@@ -1059,7 +1059,9 @@
     const editing = app.mode === 'edit';
     let head;
     if (editing) head = `<div class="who"><span class="nm">${app.edit ? _t('修改「{n}」', { n: esc(entryName(app.edit.name)) }) : _t('填寫我的作業')}</span><button class="linkbtn" data-act="cancel">${_t('取消')}</button></div>`;
-    else if (view.kind === 'entry') head = `<div class="who"><span class="nm">${view.entry.name === SITE_ENTRY ? esc(entryName(SITE_ENTRY)) : _t('{n} 的作業', { n: esc(view.entry.name) })}</span>${view.entry.late ? `<span class="tag warn" title="${_t('最後修改時間在這個階段開打之後')}">${_t('開賽後修改')}</span>` : ''}<button class="linkbtn" data-act="editEntry">${_t('修改')}</button></div>`;
+    // the site's own picks are not a player's entry: no 修改, and a line saying what they are
+    else if (view.kind === 'entry' && view.entry.name === SITE_ENTRY) head = `<div class="who"><span class="nm">${esc(entryName(SITE_ENTRY))}</span></div><p class="hint">${_t('網站在這個階段開打前用「推薦作業」選出的組合，不是玩家填的作業，也不列入排名。')}</p>`;
+    else if (view.kind === 'entry') head = `<div class="who"><span class="nm">${_t('{n} 的作業', { n: esc(view.entry.name) })}</span>${view.entry.late ? `<span class="tag warn" title="${_t('最後修改時間在這個階段開打之後')}">${_t('開賽後修改')}</span>` : ''}<button class="linkbtn" data-act="editEntry">${_t('修改')}</button></div>`;
     else head = `<div class="who"><span class="nm">${_t('還沒有人填作業')}</span></div>`;
     let body = '';
     if (view.kind !== 'none') {
@@ -1086,18 +1088,23 @@
     const list = (st && st.entries) || [];
     const mine = myIds();
     const view = currentView();
-    const rows = list.map((e, i) => {
+    // The site's own picks stay in pass-chance order as a reference row: no rank (the players are ranked without
+    // it), not in the count, no coin (a blank of the same width keeps the names lined up), grey and dashed like
+    // its line on the trend chart.
+    let rank = 0;
+    const rows = list.map((e) => {
+      const site = e.name === SITE_ENTRY;
       const cert = certainty(e.r, cfg.type);
       const p = e.r ? e.r.pPass : null;
       const sel = app.mode === 'view' && view.kind === 'entry' && view.entry.id === e.id;
       const fill = cert === 'ok' ? 100 : cert === 'bad' || p == null ? 0 : p * 100;
-      // the site's own entry plays no coin: a blank of the same width keeps the names lined up
-      const c = e.name === SITE_ENTRY ? null : coinInfo(e);
+      const c = site ? null : coinInfo(e);
       const coin = c ? coinIcon(c.tier, 'sm', `${_t(c.tier.name)} · ${_t('{a} / {b} 項挑戰', { a: c.done, b: c.total })}`) : '<i class="coin-sp" aria-hidden="true"></i>';
-      return `<li class="lb-row${sel ? ' sel' : ''}" data-view="${esc(e.id)}" style="--p:${fill.toFixed(1)}%"><span class="rk">${i + 1}</span><span class="nm">${coin}${esc(entryName(e.name))}${mine.includes(e.id) ? `<em>${_t('我')}</em>` : ''}</span><span class="pp">${passPct(p, cert)}</span></li>`;
+      const rk = site ? '<span class="rk"></span>' : `<span class="rk${++rank === 1 ? ' rk1' : ''}">${rank}</span>`;
+      return `<li class="lb-row${site ? ' site' : ''}${sel ? ' sel' : ''}" data-view="${esc(e.id)}" style="--p:${fill.toFixed(1)}%"${site ? ` title="${esc(_t('網站開打前推薦的組合，不列入排名'))}"` : ''}>${rk}<span class="nm">${coin}${esc(entryName(e.name))}${mine.includes(e.id) ? `<em>${_t('我')}</em>` : ''}</span><span class="pp">${passPct(p, cert)}</span></li>`;
     }).join('');
     $('#right').innerHTML = `<div class="panel">
-      <div class="card-head"><h2>${_t('作業排行榜')}</h2><span class="muted">${_t('{n} 份', { n: list.length })}</span></div>
+      <div class="card-head"><h2>${_t('作業排行榜')}</h2><span class="muted">${_t('{n} 份', { n: rank })}</span></div>
       ${st && st.ready && app.mode !== 'edit' ? `<button class="btn primary block" data-act="new">${_t('＋ 填寫我的作業')}</button>` : ''}
       ${list.length ? `<ol class="lb">${rows}</ol>` : `<p class="empty" style="margin-top:8px">${_t('還沒有人填作業。')}</p>`}
       <p class="hint">${_t('點名字可以在對戰表上看他的作業。')}</p>
