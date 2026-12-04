@@ -949,8 +949,7 @@
     });
     const grid = [0, 0.5, 1].map((v) => `<line class="tg" x1="${TL}" x2="${TW - TR}" y1="${y(v)}" y2="${y(v)}"/><text class="tl" x="${TL - 5}" y="${y(v) + 3.5}" text-anchor="end">${v * 100}%</text>`).join('');
     const last = pts[n - 1];
-    const done = !!(stageRes(app.tab) || {}).done;
-    trend = { pts, first, sp: sShown.length ? sp : null, res: resultOf(entry.r, cfg.type, done), sres: site ? resultOf(site.r, cfg.type, done) : null };
+    trend = { pts, first, sp: sShown.length ? sp : null };
     // one row per map (and the live score now), newest first; each change counts from the point before it
     const rows = pts.map((p, k) => {
       if (k <= first) return '';
@@ -1025,12 +1024,9 @@
     read.textContent = '';
     const top = document.createElement('div');
     const val = document.createElement('b');
-    // resting on the newest point of a decided entry: its result, not a chance (the older points keep theirs)
-    const res = hov ? null : trend.res;
-    val.textContent = res ? resultText(res) : pct(q.v, 1);
-    if (res) val.className = resultCls(res);
+    val.textContent = pct(q.v, 1);
     top.appendChild(val);
-    if (prev && prev.v != null && !res) {
+    if (prev && prev.v != null) {
       const x = trendDelta(q, prev, deltaParts);
       const ds = document.createElement('span');
       ds.className = x.cls;
@@ -1041,7 +1037,7 @@
     if (s) {
       const sv = document.createElement('span');
       sv.className = 'ts';
-      sv.textContent = `${entryName(SITE_ENTRY)} ${!hov && trend.sres ? resultText(trend.sres) : pct(s.v, 1)}`;
+      sv.textContent = `${entryName(SITE_ENTRY)} ${pct(s.v, 1)}`;
       top.appendChild(sv);
     }
     const sub = document.createElement('small');
