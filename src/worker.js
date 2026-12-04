@@ -29,10 +29,9 @@ const MATCH_DAYS = [
 const CONFIG_SIG = JSON.stringify({ EVENT, STAGES });
 const MIN = 60e3;
 const HOUR = 3600e3;
-// Polling pace. Every interval is its BASE value divided by a speed (1 … MAX_SPEED, never below its FLOOR); live
-// polls per match are multiplied by it. Each cron run picks the speed today's remaining budget can sustain for the
-// rest of today's play (pickSpeed), so more API keys or a light match day mean faster updates, and a tight budget
-// falls back to the BASE pace.
+// Polling pace. Every interval is its BASE value divided by a speed (1 … MAX_SPEED, never below its FLOOR). Each
+// cron run picks the speed today's remaining budget can sustain for the rest of today's play (pickSpeed), so more API
+// keys or a light match day mean faster updates, and a tight budget falls back to the BASE pace.
 const BASE = {
   fxGap: 15 * MIN, // fixtures list while some match may be over
   fxDue: 60 * MIN, // a match may be over this long after its start
@@ -41,7 +40,6 @@ const BASE = {
   oddsMissing: 45 * MIN, // pre-match odds while some match in the next 36 h has none
   odds6h: 90 * MIN, // pre-match odds while some match starts within 6 h
   liveGap: 50 * MIN, // between live polls of one match (/v4/scores); the first one is at the real start
-  liveMax: 4, // live polls per match
 };
 // The cron runs every minute, so the shortest intervals (2 min) are kept to the minute.
 const FLOOR = {
@@ -54,6 +52,8 @@ const MAX_SPEED = BASE.liveGap / FLOOR.liveGap;
 const PACE_SHARE = 0.7;
 // Generous length of a best-of-three, used to estimate when today's play ends.
 const MATCH_LEN = 3 * HOUR;
+// A match is polled live, with no cap on the number of polls, until it has a result or this long after its real start.
+const LIVE_WINDOW = 6 * HOUR;
 // Live polls stop while the day's budget is down to this many requests, kept for new pairings and final results.
 const LIVE_RESERVE = 4;
 // Cron runs drift by a few seconds; an interval counts as elapsed this much early.
@@ -67,27 +67,27 @@ const HIST_GAP = 5 * MIN;
 const LP_GAP = 10 * MIN;
 
 function paceFor(speed) {
-  const p = { liveMax: Math.round(BASE.liveMax * speed) };
+  const p = {};
   for (const k of Object.keys(FLOOR)) p[k] = Math.max(FLOOR[k], Math.round(BASE[k] / speed));
   return p;
 }
 
 // Billable requests the rest of today's play takes at pace P: fixtures and odds polls per hour of remaining play,
-// live polls of each open match (as many as fit in its remaining time, at most liveMax) and two final scores each.
-function costAt(P, now, open, hours, liveMap) {
+// live polls of each open match (one every liveGap until MATCH_LEN after its start, or, for one still open past that,
+// until the end of LIVE_WINDOW) and two final scores each.
+function costAt(P, now, open, hours) {
   let c = hours * (HOUR / P.fxGap + HOUR / P.odds6h);
   for (const f of open) {
     const st = Date.parse(f.true_start || f.start_time);
-    const n = (liveMap[f.id] && liveMap[f.id].n) || 0;
-    const left = Math.max(0, st + MATCH_LEN - Math.max(now, st));
-    c += 2 + Math.max(0, Math.min(P.liveMax - n, Math.floor(left / P.liveGap) + 1));
+    const left = st + (now < st + MATCH_LEN ? MATCH_LEN : LIVE_WINDOW) - Math.max(now, st);
+    c += 2 + (left > 0 ? Math.floor(left / P.liveGap) + 1 : 0);
   }
   return c;
 }
 
 // Fastest speed (1 … MAX_SPEED) whose cost for the open matches that start today fits the planned share of
 // today's budget. The cost only grows with the speed, so a bisection finds it.
-function pickSpeed(now, fixtures, liveMap, budget) {
+function pickSpeed(now, fixtures, budget) {
   const dayEnd = Date.parse(`${iso(now).slice(0, 10)}T00:00:00Z`) + 24 * HOUR;
   const open = fixtures.filter((f) => f.status !== 2 && f.status !== 3 && !f.winner
     && Date.parse(f.start_time) < dayEnd && now - Date.parse(f.start_time) < 8 * HOUR);
@@ -96,7 +96,7 @@ function pickSpeed(now, fixtures, liveMap, budget) {
   const from = Math.max(now, Math.min(...starts) + FLOOR.fxDue);
   const to = Math.min(dayEnd, Math.max(...starts) + MATCH_LEN);
   const hours = Math.max(0, to - from) / HOUR;
-  const fits = (s) => costAt(paceFor(s), now, open, hours, liveMap) <= budget * PACE_SHARE;
+  const fits = (s) => costAt(paceFor(s), now, open, hours) <= budget * PACE_SHARE;
   if (fits(MAX_SPEED)) return MAX_SPEED;
   if (!fits(1)) return 1;
   let lo = 1, hi = MAX_SPEED;
@@ -605,7 +605,7 @@ async function sync(env, { force = false } = {}) {
   const startMs = (f) => Date.parse(f.start_time);
   const live = now < EVENT_END;
   const liveMap = (await kvGet(env, 'live', {})) || {};
-  const speed = force ? MAX_SPEED : pickSpeed(now, fixtures, liveMap, budget);
+  const speed = force ? MAX_SPEED : pickSpeed(now, fixtures, budget);
   const P = paceFor(speed);
   meta.speed = Math.round(speed * 10) / 10;
   const elapsed = (since, gap) => since >= gap - SLACK;
@@ -733,8 +733,8 @@ async function sync(env, { force = false } = {}) {
   }
   const realStart = (f) => Date.parse(f.true_start || f.start_time);
   const liveCands = fixtures
-    .filter((f) => f.status !== 2 && f.status !== 3 && !f.winner && now >= realStart(f) && now - realStart(f) < 6 * HOUR
-      && (!liveMap[f.id] || ((liveMap[f.id].n || 0) < P.liveMax && elapsed(now - Date.parse(liveMap[f.id].tried), P.liveGap))))
+    .filter((f) => f.status !== 2 && f.status !== 3 && !f.winner && now >= realStart(f) && now - realStart(f) < LIVE_WINDOW
+      && (!liveMap[f.id] || elapsed(now - Date.parse(liveMap[f.id].tried), P.liveGap)))
     .sort((a, b) => ((liveMap[a.id] && liveMap[a.id].tried) || '').localeCompare((liveMap[b.id] && liveMap[b.id].tried) || ''));
   for (const f of liveCands.slice(0, 4)) {
     const key = budget > LIVE_RESERVE && spend();
@@ -743,7 +743,7 @@ async function sync(env, { force = false } = {}) {
     const r = await api(key, '/scores', { fixtureId: f.id });
     const lv = r.status === 200 ? parseLive(r.json) : null;
     const prev = liveMap[f.id] || {};
-    liveMap[f.id] = Object.assign(lv ? { ...lv } : { s1: prev.s1 ?? null, s2: prev.s2, r1: prev.r1, r2: prev.r2, maps: prev.maps ?? null, at: prev.at }, { tried: iso(now), n: (prev.n || 0) + 1 });
+    liveMap[f.id] = Object.assign(lv ? { ...lv } : { s1: prev.s1 ?? null, s2: prev.s2, r1: prev.r1, r2: prev.r2, maps: prev.maps ?? null, at: prev.at }, { tried: iso(now) });
     liveDirty = true;
     if (lv) {
       changed = true;
@@ -795,7 +795,7 @@ async function sync(env, { force = false } = {}) {
   meta.quota = {
     used: sum((q) => q.used), limit: sum((q) => q.limit), at: meta.accountAt, keys: quotas.map((q) => ({ used: q.used, limit: q.limit })),
   };
-  meta.pace = { fxGap: Math.round((P.fxGap / MIN) * 10) / 10, liveGap: Math.round((P.liveGap / MIN) * 10) / 10, liveMax: P.liveMax };
+  meta.pace = { fxGap: Math.round((P.fxGap / MIN) * 10) / 10, liveGap: Math.round((P.liveGap / MIN) * 10) / 10 };
   await kvSet(env, 'meta', meta);
   if (changed || force || (await kvRaw(env, 'state_cfg')) !== CONFIG_SIG) await rebuildState(env);
   return { changed, budgetLeftToday: budget, quota: meta.quota, log: meta.log.slice(0, 15) };
