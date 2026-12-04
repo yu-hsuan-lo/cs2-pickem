@@ -162,6 +162,9 @@
     if (p <= 0.0005) return '<0.1%';
     return pct(p);
   };
+  // A finished stage has no chance left to show: an entry there either passed or it did not.
+  const passed = (r, cert) => (cert ? cert === 'ok' : r.pPass >= 0.5);
+  const resultText = (ok) => (ok ? _t('通過') : _t('未通過'));
   function poChallenge(r, cat, need) {
     const ps = r.picks.filter((x) => x.cat === cat);
     const hit = ps.filter((x) => x.state === 'hit').length;
@@ -757,8 +760,9 @@
     $('#bracketScroll').scrollLeft = keep;
   }
 
-  function challengesHtml(type, view) {
+  function challengesHtml(type, view, done) {
     const r = view.r;
+    const pc = (p) => (r && !done ? pct(p, 0) : '');
     const li = (state, text, sub, pc) => {
       const ic = state === 'ok' ? '✓' : state === 'bad' ? '✕' : state === 'todo' ? '○' : '🏆';
       return `<li class="${state === 'ok' || state === 'bad' ? state : ''}"><span class="ic">${ic}</span><span class="tx">${text}${sub ? `<small>${sub}</small>` : ''}</span>${pc ? `<span class="pc">${pc}</span>` : ''}</li>`;
@@ -769,16 +773,16 @@
       const cert = certainty(r, 'swiss');
       return `<ul class="challenges">
         ${li(n === 10 ? 'ok' : 'todo', _t('填完全部 10 個預測'), `${n} / 10`)}
-        ${li(cert || '', _t('答對 5 個以上就過關'), r ? _t('已中 {h} · 已錯 {m} · 期望答對 {e}', { h: r.hit, m: r.miss, e: r.exp.toFixed(1) }) : _t('選完後開始計算'), r ? passPct(r.pPass, cert) : '')}
+        ${li(cert || '', _t('答對 5 個以上就過關'), !r ? _t('選完後開始計算') : done ? _t('答對 {h} 個 · 答錯 {m} 個', { h: r.hit, m: r.miss }) : _t('已中 {h} · 已錯 {m} · 期望答對 {e}', { h: r.hit, m: r.miss, e: r.exp.toFixed(1) }), r && !done ? passPct(r.pPass, cert) : '')}
       </ul>`;
     }
     const d = view.kind === 'draft' ? view.picks : (view.picks ? { qf: view.picks.qf || [], sf: view.picks.sf || [], ch: view.picks.ch } : emptyPicks('playoffs'));
     const n = (d.qf || []).filter(Boolean).length + (d.sf || []).filter(Boolean).length + (d.ch ? 1 : 0);
     return `<ul class="challenges">
       ${li(n === 7 ? 'ok' : 'todo', _t('填完全部 7 個預測'), `${n} / 7`)}
-      ${li(r ? poChallenge(r, 'qf', 2) || '' : '', _t('八強猜中 2 個'), r ? '' : _t('選完後開始計算'), r ? pct(r.pQF, 0) : '')}
-      ${li(r ? poChallenge(r, 'sf', 1) || '' : '', _t('四強猜中 1 個'), '', r ? pct(r.pSF, 0) : '')}
-      ${li(r ? poChallenge(r, 'ch', 1) || '' : '', _t('猜中冠軍'), '', r ? pct(r.pCH, 0) : '')}
+      ${li(r ? poChallenge(r, 'qf', 2) || '' : '', _t('八強猜中 2 個'), r ? '' : _t('選完後開始計算'), pc(r && r.pQF))}
+      ${li(r ? poChallenge(r, 'sf', 1) || '' : '', _t('四強猜中 1 個'), '', pc(r && r.pSF))}
+      ${li(r ? poChallenge(r, 'ch', 1) || '' : '', _t('猜中冠軍'), '', pc(r && r.pCH))}
     </ul>`;
   }
 
@@ -1070,8 +1074,15 @@
       const r = partial ? null : view.r;
       const cert = certainty(r, cfg.type);
       const p = r ? r.pPass : null;
-      body = `<div class="bigp"><span>${cfg.type === 'swiss' ? _t('通過機率') : _t('三關全過機率')}</span><b>${passPct(p, cert)}</b></div>
-        <div class="bar"><i style="width:${p == null ? 0 : (p * 100).toFixed(1)}%"></i></div>${challengesHtml(cfg.type, partial ? { ...view, r: null } : view)}`;
+      const done = !!st.done && !!r;
+      const ch = challengesHtml(cfg.type, partial ? { ...view, r: null } : view, done);
+      if (done) {
+        const ok = passed(r, cert);
+        body = `<div class="bigp"><span>${_t('結果')}</span><b class="${ok ? 'pass' : 'fail'}">${resultText(ok)}</b></div>${ch}`;
+      } else {
+        body = `<div class="bigp"><span>${cfg.type === 'swiss' ? _t('通過機率') : _t('三關全過機率')}</span><b>${passPct(p, cert)}</b></div>
+        <div class="bar"><i style="width:${p == null ? 0 : (p * 100).toFixed(1)}%"></i></div>${ch}`;
+      }
     } else {
       body = `<button class="btn primary block" style="margin-top:12px" data-act="new">${_t('＋ 填寫我的作業')}</button>`;
     }
@@ -1088,6 +1099,7 @@
     const list = (st && st.entries) || [];
     const mine = myIds();
     const view = currentView();
+    const done = !!(st && st.done);
     // The site's own picks stay in pass-chance order as a reference row: no rank (the players are ranked without
     // it), not in the count, no coin (a blank of the same width keeps the names lined up), grey and dashed like
     // its line on the trend chart.
@@ -1101,7 +1113,7 @@
       const c = site ? null : coinInfo(e);
       const coin = c ? coinIcon(c.tier, 'sm', `${_t(c.tier.name)} · ${_t('{a} / {b} 項挑戰', { a: c.done, b: c.total })}`) : '<i class="coin-sp" aria-hidden="true"></i>';
       const rk = site ? '<span class="rk"></span>' : `<span class="rk${++rank === 1 ? ' rk1' : ''}">${rank}</span>`;
-      return `<li class="lb-row${site ? ' site' : ''}${sel ? ' sel' : ''}" data-view="${esc(e.id)}" style="--p:${fill.toFixed(1)}%"${site ? ` title="${esc(_t('網站開打前推薦的組合，不列入排名'))}"` : ''}>${rk}<span class="nm">${coin}${esc(entryName(e.name))}${mine.includes(e.id) ? `<em>${_t('我')}</em>` : ''}</span><span class="pp">${passPct(p, cert)}</span></li>`;
+      return `<li class="lb-row${site ? ' site' : ''}${sel ? ' sel' : ''}" data-view="${esc(e.id)}" style="--p:${fill.toFixed(1)}%"${site ? ` title="${esc(_t('網站開打前推薦的組合，不列入排名'))}"` : ''}>${rk}<span class="nm">${coin}${esc(entryName(e.name))}${mine.includes(e.id) ? `<em>${_t('我')}</em>` : ''}</span>${done && e.r ? `<span class="pp ${passed(e.r, cert) ? 'pass' : 'fail'}">${resultText(passed(e.r, cert))}</span>` : `<span class="pp">${passPct(p, cert)}</span>`}</li>`;
     }).join('');
     $('#right').innerHTML = `<div class="panel">
       <div class="card-head"><h2>${_t('作業排行榜')}</h2><span class="muted">${_t('{n} 份', { n: rank })}</span></div>

@@ -267,6 +267,7 @@ h1 { font-size: 17px; margin: 0; letter-spacing: 0.04em; }
 .bigp { display: flex; align-items: baseline; justify-content: space-between; margin-top: 10px; gap: 8px; }
 .bigp span { color: var(--muted); font-size: 13px; }
 .bigp b { font-size: 30px; color: var(--accent); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.bigp b.fail, .lb-row .pp.fail { color: var(--muted); }
 .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 6px; }
 .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width 0.4s; }
 .challenges { list-style: none; margin: 12px 0 0; padding: 0; }
