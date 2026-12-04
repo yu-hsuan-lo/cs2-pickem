@@ -14,7 +14,7 @@ CS2 Major 觀眾通行證的「賽事競猜挑戰」（Pick'Em）作業，到底
 
 目前追蹤的賽事：**PGL Major Singapore 2026**。
 
-![網站截圖：Stage 2 的作業、通過機率走勢和對戰表](docs/screenshot-zh.png)
+![網站截圖：Stage 3 第 3 輪進行中，有作業、進行中的比賽、通過機率走勢、對戰表、隊伍機率表和排行榜（名字是代號，排行榜含示範作業）](docs/screenshot-zh.png)
 
 ### 功能
 
@@ -68,7 +68,7 @@ Enter the picks you locked in-game, and the site simulates the rest of the event
 
 Now tracking: **PGL Major Singapore 2026**.
 
-![Screenshot: a Stage 2 Pick'Em with its odds over time and the bracket](docs/screenshot-en.png)
+![Screenshot: Stage 3 during round 3, with a Pick'Em, live matches, odds over time, the bracket, team odds and the leaderboard (names are placeholders, the leaderboard includes demo entries)](docs/screenshot-en.png)
 
 ### Features
 
