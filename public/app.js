@@ -26,6 +26,8 @@
     mode: 'view', viewId: {}, drafts: {}, edit: null, selTeam: null, draftEval: null, evalSeq: 0,
     formName: store.get('myName', ''), formPin: '', simBusy: false, error: null,
     showActual: store.get('showActual', false),
+    // whom the trend chart compares with, by name (kept across stages and visits): null = the site's picks, '' = no one
+    trendCmp: store.get('trendCmp', null),
   };
 
   // ---------- simulation: two Web Workers taking turns, with a main-thread fallback (?inline forces it) ----------
@@ -923,11 +925,14 @@
     const shown = pts.slice(first);
     const line = shown.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('');
     const area = `${line}L${shown[shown.length - 1].x.toFixed(1)},${y(0)}L${shown[0].x.toFixed(1)},${y(0)}Z`;
-    // on someone's entry, the site's own picks in the same stage as a dashed line to compare with, point for point
-    const site = entry.name === SITE_ENTRY ? null : ((stageRes(app.tab) || {}).entries || []).find((e) => e.name === SITE_ENTRY);
-    let sp = site && h.p[site.id] ? h.p[site.id].map((v) => ({ v })) : null;
+    // another entry of the same stage as a dashed line to compare with, point for point: the one picked in the key
+    // (by name, so the choice carries over to the other stages), else the site's own picks
+    const others = ((stageRes(app.tab) || {}).entries || []).filter((e) => e.id !== entry.id);
+    const byName = (nm) => others.find((e) => normName(e.name) === normName(nm)) || null;
+    const cmp = app.trendCmp === '' ? null : (app.trendCmp && byName(app.trendCmp)) || (entry.name === SITE_ENTRY ? null : byName(SITE_ENTRY));
+    let sp = cmp && h.p[cmp.id] ? h.p[cmp.id].map((v) => ({ v })) : null;
     if (sp) {
-      const sc = curOf(site);
+      const sc = curOf(cmp);
       if (pts[n - 1].now) sp.push({ v: sc }); else if (sc != null) sp[sp.length - 1].v = sc;
       if (sp.length !== n) sp = null;
     }
@@ -949,7 +954,7 @@
     });
     const grid = [0, 0.5, 1].map((v) => `<line class="tg" x1="${TL}" x2="${TW - TR}" y1="${y(v)}" y2="${y(v)}"/><text class="tl" x="${TL - 5}" y="${y(v) + 3.5}" text-anchor="end">${v * 100}%</text>`).join('');
     const last = pts[n - 1];
-    trend = { pts, first, sp: sShown.length ? sp : null };
+    trend = { pts, first, sp: sShown.length ? sp : null, cmpName: cmp ? entryName(cmp.name) : '' };
     // one row per map (and the live score now), newest first; each change counts from the point before it
     const rows = pts.map((p, k) => {
       if (k <= first) return '';
@@ -957,10 +962,14 @@
     }).reverse().join('');
     const results = h.steps.filter((x) => x.kind === 'result').length;
     const label = sShown.length
-      ? _t('{n} 的通過機率走勢，從 {a} 到 {b}；{s}從 {c} 到 {d}', { n: entryName(entry.name), a: pct(pts[first].v, 0), b: pct(last.v, 0), s: entryName(SITE_ENTRY), c: pct(sShown[0].v, 0), d: pct(sShown[sShown.length - 1].v, 0) })
+      ? _t('{n} 的通過機率走勢，從 {a} 到 {b}；{s}從 {c} 到 {d}', { n: entryName(entry.name), a: pct(pts[first].v, 0), b: pct(last.v, 0), s: entryName(cmp.name), c: pct(sShown[0].v, 0), d: pct(sShown[sShown.length - 1].v, 0) })
       : entry.name === SITE_ENTRY ? _t('網站最佳預測的通過機率走勢，從 {a} 到 {b}', { a: pct(pts[first].v, 0), b: pct(last.v, 0) })
         : _t('{n} 的通過機率走勢，從 {a} 到 {b}', { n: entryName(entry.name), a: pct(pts[first].v, 0), b: pct(last.v, 0) });
-    const key = sShown.length ? `<div class="trend-key" aria-hidden="true"><span><i></i><em>${esc(entryName(entry.name))}</em></span><span class="k2"><i></i><em>${esc(entryName(SITE_ENTRY))}</em></span></div>` : '';
+    // the key names both lines; the dashed one's name is the menu that picks whom to compare with
+    const shownCmp = sShown.length ? cmp : null;
+    const opt = (value, text, sel) => `<option value="${esc(value)}"${sel ? ' selected' : ''}>${esc(text)}</option>`;
+    const menu = others.length ? `<select class="trend-cmp" aria-label="${esc(_t('比較對象'))}">${opt('', _t('不比較'), !cmp)}${others.map((e) => opt(e.name, entryName(e.name), e === cmp)).join('')}</select>` : '';
+    const key = menu || sShown.length ? `<div class="trend-key"><span aria-hidden="true"><i></i><em>${esc(entryName(entry.name))}</em></span><span class="k2${shownCmp ? '' : ' off'}"><i aria-hidden="true"></i>${menu || `<em>${esc(entryName(cmp.name))}</em>`}</span></div>` : '';
     return `<div class="panel trend">
       <div class="card-head"><h2>${_t('通過機率走勢')}</h2><span class="muted">${_t('{n} 場已打完', { n: results })}</span></div>
       <div class="trend-read" aria-live="polite"></div>
@@ -1037,7 +1046,7 @@
     if (s) {
       const sv = document.createElement('span');
       sv.className = 'ts';
-      sv.textContent = `${entryName(SITE_ENTRY)} ${pct(s.v, 1)}`;
+      sv.textContent = `${trend.cmpName} ${pct(s.v, 1)}`;
       top.appendChild(sv);
     }
     const sub = document.createElement('small');
@@ -1493,6 +1502,14 @@
   });
 
   document.addEventListener('change', (ev) => {
+    if (ev.target.classList.contains('trend-cmp')) {
+      app.trendCmp = ev.target.value;
+      store.set('trendCmp', app.trendCmp);
+      renderLeft();
+      const m = $('#left .trend-cmp');
+      if (m) m.focus({ preventScroll: true });
+      return;
+    }
     if (ev.target.id !== 'showActual') return;
     app.showActual = ev.target.checked;
     store.set('showActual', app.showActual);

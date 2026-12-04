@@ -41,6 +41,8 @@
     '← 左右滑動看完整對戰表 →': '← Swipe to see the full bracket →',
     '隊伍機率表': 'Team odds',
     '隊伍成績': 'Team results',
+    '比較對象': 'Compare with',
+    '不比較': 'No comparison',
     '已晉級': 'Advanced',
     '已淘汰': 'Eliminated',
     '資料來源：OddsPapi、Liquipedia': 'Data: OddsPapi, Liquipedia',

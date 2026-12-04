@@ -472,6 +472,15 @@ body.touch-dragging { overscroll-behavior: none; }
 .trend-key em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trend-key i { flex: none; width: 16px; border-top: 2px solid var(--accent); }
 .trend-key .k2 i { border-top: 1.5px dashed var(--muted); }
+.trend-key .k2.off i { visibility: hidden; }
+/* the dashed line's name is a menu: whom to compare with */
+.trend-cmp {
+  min-width: 0; max-width: 100%; text-overflow: ellipsis; font-size: 11px; color: var(--text);
+  background: var(--panel2); border: 1px solid var(--line2); border-radius: 4px; padding: 1px 4px; cursor: pointer;
+}
+.trend-cmp:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* iOS zooms into a focused control under 16px */
+@media (pointer: coarse) { .trend-cmp { font-size: 16px; padding: 2px 6px; } }
 .trend-svg .tx { stroke: var(--muted); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .trend-svg .thit { fill: transparent; cursor: crosshair; }
 .trend-list summary { padding: 10px 0 4px; font-size: 13px; }
