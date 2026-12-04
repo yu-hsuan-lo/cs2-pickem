@@ -267,7 +267,8 @@ h1 { font-size: 17px; margin: 0; letter-spacing: 0.04em; }
 .bigp { display: flex; align-items: baseline; justify-content: space-between; margin-top: 10px; gap: 8px; }
 .bigp span { color: var(--muted); font-size: 13px; }
 .bigp b { font-size: 30px; color: var(--accent); font-variant-numeric: tabular-nums; line-height: 1.1; }
-.bigp b.fail, .lb-row .pp.fail { color: var(--muted); }
+.bigp b.fail, .lb-row .pp.fail, .trend-read b.fail { color: var(--muted); }
+.trend-read b.pass { color: var(--accent); }
 .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 6px; }
 .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width 0.4s; }
 .challenges { list-style: none; margin: 12px 0 0; padding: 0; }
@@ -328,6 +329,9 @@ th:first-child, td:first-child { text-align: left; }
 .tcell small { color: var(--muted); font-weight: 400; }
 .tcell .badge { width: 36px; height: 24px; font-size: 10px; }
 .heat { border-radius: 4px; padding: 1px 6px; }
+.tres { padding: 1px 6px; font-weight: 800; }
+.tres.ok { color: var(--hit); }
+.tres.no { color: var(--muted); font-weight: 400; }
 
 .foot { max-width: 1720px; margin: 0 auto; display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px 28px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
 

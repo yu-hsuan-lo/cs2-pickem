@@ -154,17 +154,12 @@
   const stageRes = (id) => (app.res ? app.res.stages[id] : null);
   const teamIdx = (name) => { const st = stageRes(app.tab); return st ? st.teams.findIndex((t) => t.name === name) : -1; };
 
-  const passPct = (p, certain) => {
+  const passPct = (p) => {
     if (p == null) return '—';
-    if (certain === 'ok') return '100%';
-    if (certain === 'bad') return '0%';
     if (p >= 0.9995) return '>99.9%';
     if (p <= 0.0005) return '<0.1%';
     return pct(p);
   };
-  // A finished stage has no chance left to show: an entry there either passed or it did not.
-  const passed = (r, cert) => (cert ? cert === 'ok' : r.pPass >= 0.5);
-  const resultText = (ok) => (ok ? _t('通過') : _t('未通過'));
   function poChallenge(r, cat, need) {
     const ps = r.picks.filter((x) => x.cat === cat);
     const hit = ps.filter((x) => x.state === 'hit').length;
@@ -180,6 +175,14 @@
     if (c.includes('bad')) return 'bad';
     return c.every((x) => x === 'ok') ? 'ok' : null;
   }
+  // An entry that is already decided (5 correct or 6 wrong, a playoffs challenge out of reach) and every entry of a
+  // finished stage has no chance left to show: 'ok' if it passed, 'bad' if not, null while it is still open.
+  function resultOf(r, type, done) {
+    if (!r) return null;
+    return certainty(r, type) || (done ? (r.pPass >= 0.5 ? 'ok' : 'bad') : null);
+  }
+  const resultText = (res) => (res === 'ok' ? _t('通過') : _t('未通過'));
+  const resultCls = (res) => (res === 'ok' ? 'pass' : 'fail');
   function pickInfo(r) {
     const m = {};
     if (r && r.picks) for (const p of r.picks) m[`${p.cat}|${p.name}`] = p;
@@ -762,7 +765,6 @@
 
   function challengesHtml(type, view, done) {
     const r = view.r;
-    const pc = (p) => (r && !done ? pct(p, 0) : '');
     const li = (state, text, sub, pc) => {
       const ic = state === 'ok' ? '✓' : state === 'bad' ? '✕' : state === 'todo' ? '○' : '🏆';
       return `<li class="${state === 'ok' || state === 'bad' ? state : ''}"><span class="ic">${ic}</span><span class="tx">${text}${sub ? `<small>${sub}</small>` : ''}</span>${pc ? `<span class="pc">${pc}</span>` : ''}</li>`;
@@ -773,16 +775,20 @@
       const cert = certainty(r, 'swiss');
       return `<ul class="challenges">
         ${li(n === 10 ? 'ok' : 'todo', _t('填完全部 10 個預測'), `${n} / 10`)}
-        ${li(cert || '', _t('答對 5 個以上就過關'), !r ? _t('選完後開始計算') : done ? _t('答對 {h} 個 · 答錯 {m} 個', { h: r.hit, m: r.miss }) : _t('已中 {h} · 已錯 {m} · 期望答對 {e}', { h: r.hit, m: r.miss, e: r.exp.toFixed(1) }), r && !done ? passPct(r.pPass, cert) : '')}
+        ${li(cert || '', _t('答對 5 個以上就過關'), !r ? _t('選完後開始計算') : done ? _t('答對 {h} 個 · 答錯 {m} 個', { h: r.hit, m: r.miss }) : _t('已中 {h} · 已錯 {m} · 期望答對 {e}', { h: r.hit, m: r.miss, e: r.exp.toFixed(1) }), r && !cert && !done ? passPct(r.pPass) : '')}
       </ul>`;
     }
+    const poLi = (cat, need, text, sub, key) => {
+      const c = r ? poChallenge(r, cat, need) : null;
+      return li(c || '', text, sub, r && !c && !done ? pct(r[key], 0) : '');
+    };
     const d = view.kind === 'draft' ? view.picks : (view.picks ? { qf: view.picks.qf || [], sf: view.picks.sf || [], ch: view.picks.ch } : emptyPicks('playoffs'));
     const n = (d.qf || []).filter(Boolean).length + (d.sf || []).filter(Boolean).length + (d.ch ? 1 : 0);
     return `<ul class="challenges">
       ${li(n === 7 ? 'ok' : 'todo', _t('填完全部 7 個預測'), `${n} / 7`)}
-      ${li(r ? poChallenge(r, 'qf', 2) || '' : '', _t('八強猜中 2 個'), r ? '' : _t('選完後開始計算'), pc(r && r.pQF))}
-      ${li(r ? poChallenge(r, 'sf', 1) || '' : '', _t('四強猜中 1 個'), '', pc(r && r.pSF))}
-      ${li(r ? poChallenge(r, 'ch', 1) || '' : '', _t('猜中冠軍'), '', pc(r && r.pCH))}
+      ${poLi('qf', 2, _t('八強猜中 2 個'), r ? '' : _t('選完後開始計算'), 'pQF')}
+      ${poLi('sf', 1, _t('四強猜中 1 個'), '', 'pSF')}
+      ${poLi('ch', 1, _t('猜中冠軍'), '', 'pCH')}
     </ul>`;
   }
 
@@ -943,7 +949,8 @@
     });
     const grid = [0, 0.5, 1].map((v) => `<line class="tg" x1="${TL}" x2="${TW - TR}" y1="${y(v)}" y2="${y(v)}"/><text class="tl" x="${TL - 5}" y="${y(v) + 3.5}" text-anchor="end">${v * 100}%</text>`).join('');
     const last = pts[n - 1];
-    trend = { pts, first, sp: sShown.length ? sp : null };
+    const done = !!(stageRes(app.tab) || {}).done;
+    trend = { pts, first, sp: sShown.length ? sp : null, res: resultOf(entry.r, cfg.type, done), sres: site ? resultOf(site.r, cfg.type, done) : null };
     // one row per map (and the live score now), newest first; each change counts from the point before it
     const rows = pts.map((p, k) => {
       if (k <= first) return '';
@@ -1018,9 +1025,12 @@
     read.textContent = '';
     const top = document.createElement('div');
     const val = document.createElement('b');
-    val.textContent = pct(q.v, 1);
+    // resting on the newest point of a decided entry: its result, not a chance (the older points keep theirs)
+    const res = hov ? null : trend.res;
+    val.textContent = res ? resultText(res) : pct(q.v, 1);
+    if (res) val.className = resultCls(res);
     top.appendChild(val);
-    if (prev && prev.v != null) {
+    if (prev && prev.v != null && !res) {
       const x = trendDelta(q, prev, deltaParts);
       const ds = document.createElement('span');
       ds.className = x.cls;
@@ -1031,7 +1041,7 @@
     if (s) {
       const sv = document.createElement('span');
       sv.className = 'ts';
-      sv.textContent = `${entryName(SITE_ENTRY)} ${pct(s.v, 1)}`;
+      sv.textContent = `${entryName(SITE_ENTRY)} ${!hov && trend.sres ? resultText(trend.sres) : pct(s.v, 1)}`;
       top.appendChild(sv);
     }
     const sub = document.createElement('small');
@@ -1072,17 +1082,13 @@
       // a draft that is not complete yet only gets each pick's own chance (on the bracket), not the whole entry's
       const partial = view.kind === 'draft' && draftCount(cfg.type, view.picks) < (cfg.type === 'swiss' ? 10 : 7);
       const r = partial ? null : view.r;
-      const cert = certainty(r, cfg.type);
       const p = r ? r.pPass : null;
-      const done = !!st.done && !!r;
-      const ch = challengesHtml(cfg.type, partial ? { ...view, r: null } : view, done);
-      if (done) {
-        const ok = passed(r, cert);
-        body = `<div class="bigp"><span>${_t('結果')}</span><b class="${ok ? 'pass' : 'fail'}">${resultText(ok)}</b></div>${ch}`;
-      } else {
-        body = `<div class="bigp"><span>${cfg.type === 'swiss' ? _t('通過機率') : _t('三關全過機率')}</span><b>${passPct(p, cert)}</b></div>
+      const res = resultOf(r, cfg.type, st.done);
+      const ch = challengesHtml(cfg.type, partial ? { ...view, r: null } : view, !!st.done);
+      body = res
+        ? `<div class="bigp"><span>${_t('結果')}</span><b class="${resultCls(res)}">${resultText(res)}</b></div>${ch}`
+        : `<div class="bigp"><span>${cfg.type === 'swiss' ? _t('通過機率') : _t('三關全過機率')}</span><b>${passPct(p)}</b></div>
         <div class="bar"><i style="width:${p == null ? 0 : (p * 100).toFixed(1)}%"></i></div>${ch}`;
-      }
     } else {
       body = `<button class="btn primary block" style="margin-top:12px" data-act="new">${_t('＋ 填寫我的作業')}</button>`;
     }
@@ -1106,14 +1112,14 @@
     let rank = 0;
     const rows = list.map((e) => {
       const site = e.name === SITE_ENTRY;
-      const cert = certainty(e.r, cfg.type);
+      const res = resultOf(e.r, cfg.type, done);
       const p = e.r ? e.r.pPass : null;
       const sel = app.mode === 'view' && view.kind === 'entry' && view.entry.id === e.id;
-      const fill = cert === 'ok' ? 100 : cert === 'bad' || p == null ? 0 : p * 100;
+      const fill = res === 'ok' ? 100 : res === 'bad' || p == null ? 0 : p * 100;
       const c = site ? null : coinInfo(e);
       const coin = c ? coinIcon(c.tier, 'sm', `${_t(c.tier.name)} · ${_t('{a} / {b} 項挑戰', { a: c.done, b: c.total })}`) : '<i class="coin-sp" aria-hidden="true"></i>';
       const rk = site ? '<span class="rk"></span>' : `<span class="rk${++rank === 1 ? ' rk1' : ''}">${rank}</span>`;
-      return `<li class="lb-row${site ? ' site' : ''}${sel ? ' sel' : ''}" data-view="${esc(e.id)}" style="--p:${fill.toFixed(1)}%"${site ? ` title="${esc(_t('網站開打前推薦的組合，不列入排名'))}"` : ''}>${rk}<span class="nm">${coin}${esc(entryName(e.name))}${mine.includes(e.id) ? `<em>${_t('我')}</em>` : ''}</span>${done && e.r ? `<span class="pp ${passed(e.r, cert) ? 'pass' : 'fail'}">${resultText(passed(e.r, cert))}</span>` : `<span class="pp">${passPct(p, cert)}</span>`}</li>`;
+      return `<li class="lb-row${site ? ' site' : ''}${sel ? ' sel' : ''}" data-view="${esc(e.id)}" style="--p:${fill.toFixed(1)}%"${site ? ` title="${esc(_t('網站開打前推薦的組合，不列入排名'))}"` : ''}>${rk}<span class="nm">${coin}${esc(entryName(e.name))}${mine.includes(e.id) ? `<em>${_t('我')}</em>` : ''}</span>${res ? `<span class="pp ${resultCls(res)}">${resultText(res)}</span>` : `<span class="pp">${passPct(p)}</span>`}</li>`;
     }).join('');
     $('#right').innerHTML = `<div class="panel">
       <div class="card-head"><h2>${_t('作業排行榜')}</h2><span class="muted">${_t('{n} 份', { n: rank })}</span></div>
@@ -1127,19 +1133,29 @@
     if (p == null) return '—';
     return `<span class="heat" style="background:rgba(240,160,48,${(p * 0.5).toFixed(3)})">${pct(p, p > 0 && p < 0.001 ? 2 : 1)}</span>`;
   }
+  // a cell whose outcome is settled: ✓ where it happened, a dash where it can no longer happen
+  const settled = (p, yes, no) => (yes ? '<span class="tres ok">✓</span>' : no ? '<span class="tres no">—</span>' : heat(p));
   const strength = (rt) => (rt == null ? '—' : pct(1 / (1 + Math.exp(-rt)), 0));
   function renderTeams() {
     const cfg = stageCfg(app.tab);
     const st = stageRes(app.tab);
+    // a finished stage's table has only results left in it (kept in data-i18n, so a language switch keeps it)
+    const sum = $('#teamsFold summary');
+    sum.dataset.i18n = st && st.done ? '隊伍成績' : '隊伍機率表';
+    sum.textContent = _t(sum.dataset.i18n);
     if (!st || !st.ready) { $('#teams').innerHTML = `<p class="empty">${_t('對戰公布後顯示。')}</p>`; return; }
     const cell = (t, extra = '') => `<td><div class="tcell">${badge(t.name)}<span>${esc(t.name)}${extra}</span></div></td>`;
     if (cfg.type === 'swiss') {
-      const rows = st.teams.slice().sort((a, b) => b.pAdv - a.pAdv || a.seed - b.seed).map((t) =>
-        `<tr>${cell(t, ` <small>#${t.seed}</small>`)}<td>${t.rec[0]}-${t.rec[1]}</td><td>${heat(t.p30)}</td><td>${heat(t.p31 + t.p32)}</td><td>${heat(t.p03)}</td><td>${heat(t.pAdv)}</td><td>${strength(t.rating)}</td></tr>`).join('');
+      const rows = st.teams.slice().sort((a, b) => b.pAdv - a.pAdv || (b.rec[0] - b.rec[1]) - (a.rec[0] - a.rec[1]) || a.seed - b.seed).map((t) => {
+        const [w, l] = t.rec;
+        const adv = w >= 3 ? `<span class="tag ok">${_t('已晉級')}</span>` : l >= 3 ? `<span class="tag bad">${_t('已淘汰')}</span>` : heat(t.pAdv);
+        return `<tr>${cell(t, ` <small>#${t.seed}</small>`)}<td>${w}-${l}</td><td>${settled(t.p30, w >= 3 && l === 0, l > 0)}</td><td>${settled(t.p31 + t.p32, w >= 3 && l > 0, l >= 3 || (w >= 3 && l === 0))}</td><td>${settled(t.p03, l >= 3 && w === 0, w > 0)}</td><td>${adv}</td><td>${strength(t.rating)}</td></tr>`;
+      }).join('');
       $('#teams').innerHTML = `<table><thead><tr><th>${_t('隊伍')}</th><th>${_t('戰績')}</th><th>${_t('3:0')}</th><th>3-1 / 3-2</th><th>${_t('0:3')}</th><th>${_t('晉級合計')}</th><th title="${_t('對上平均隊伍的單張地圖勝率')}">${_t('實力')}</th></tr></thead><tbody>${rows}</tbody></table>`;
     } else {
+      const lv = (t, p, level) => settled(p, t.wins >= level, t.out && t.wins < level);
       const rows = st.teams.slice().sort((a, b) => b.pChamp - a.pChamp).map((t) =>
-        `<tr>${cell(t)}<td>${heat(t.pSF)}</td><td>${heat(t.pFinal)}</td><td>${heat(t.pChamp)}</td><td>${strength(t.rating)}</td></tr>`).join('');
+        `<tr>${cell(t)}<td>${lv(t, t.pSF, 1)}</td><td>${lv(t, t.pFinal, 2)}</td><td>${lv(t, t.pChamp, 3)}</td><td>${strength(t.rating)}</td></tr>`).join('');
       $('#teams').innerHTML = `<table><thead><tr><th>${_t('隊伍')}</th><th>${_t('進四強')}</th><th>${_t('進決賽')}</th><th>${_t('冠軍')}</th><th title="${_t('對上平均隊伍的單張地圖勝率')}">${_t('實力')}</th></tr></thead><tbody>${rows}</tbody></table>`;
     }
   }
