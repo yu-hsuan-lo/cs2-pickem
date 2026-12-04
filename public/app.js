@@ -5,7 +5,21 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const _t = (zh, vars) => I18N.t(zh, vars); // public/i18n.js
   const recText = (r) => `${r[0]}${I18N.lang === 'en' ? '-' : ':'}${r[1]}`; // a Swiss record: 1:2 in Chinese, 1-2 in English
-  const pct = (p, d = 1) => (p == null ? '—' : `${(p * 100).toFixed(d)}%`);
+  // Rounding never turns a chance that isn't certain into 100% or 0%: 99.6% shows as >99%, 0.04% as <0.1%.
+  // open: the outcome is still undecided, so even a simulated 1 or 0 (every run alike) only means very likely.
+  const pct = (p, d = 1, open = false) => {
+    if (p == null) return '—';
+    const f = 10 ** d, k = Math.round(p * 100 * f);
+    if (k >= 100 * f && (p < 1 || open)) return `>${(100 - 1 / f).toFixed(d)}%`;
+    if (k <= 0 && (p > 0 || open)) return `<${(1 / f).toFixed(d)}%`;
+    return `${(k / f).toFixed(d)}%`;
+  };
+  // A match's chances as two whole percents that add up to 100. Until a side has won it is never 100:0, so 99.6% is 99:1.
+  const ratio = (p) => {
+    let a = Math.round(p * 100);
+    if (p > 0 && p < 1) a = Math.min(99, Math.max(1, a));
+    return [a, 100 - a];
+  };
   const N_SIMS = 1000000; // runs per pass
   const N_QUICK = 10000; // the first pass when the page opens, shown at once until the first 1,000,000-run pass is done
   const N_HIST = 6000; // runs per step of the pass-chance replay (the trend chart)
@@ -156,12 +170,7 @@
   const stageRes = (id) => (app.res ? app.res.stages[id] : null);
   const teamIdx = (name) => { const st = stageRes(app.tab); return st ? st.teams.findIndex((t) => t.name === name) : -1; };
 
-  const passPct = (p) => {
-    if (p == null) return '—';
-    if (p >= 0.9995) return '>99.9%';
-    if (p <= 0.0005) return '<0.1%';
-    return pct(p);
-  };
+  const passPct = (p) => pct(p, 1, true);
   function poChallenge(r, cat, need) {
     const ps = r.picks.filter((x) => x.cat === cat);
     const hit = ps.filter((x) => x.state === 'hit').length;
@@ -545,8 +554,9 @@
   }
   function liveTitle(m) {
     if (!m.live) return '';
-    const pre = m.pPre != null ? _t('（賽前 {a}% : {b}%）', { a: Math.round(m.pPre * 100), b: Math.round((1 - m.pPre) * 100) }) : '';
-    return `\n${liveLine(m)}\n${_t('依比分修正 {a}% : {b}%', { a: Math.round(m.p * 100), b: Math.round((1 - m.p) * 100) })}${pre}`;
+    const [pa, pb] = m.pPre != null ? ratio(m.pPre) : [], [a, b] = ratio(m.p);
+    const pre = m.pPre != null ? _t('（賽前 {a}% : {b}%）', { a: pa, b: pb }) : '';
+    return `\n${liveLine(m)}\n${_t('依比分修正 {a}% : {b}%', { a, b })}${pre}`;
   }
   function matchHtml(m) {
     if (!m) return `<div class="mt empty">${badge(null)}<span class="ms">vs</span>${badge(null)}</div>`;
@@ -567,13 +577,13 @@
         ? (m.bo > 1 ? `${lv.s1}:${lv.s2}${lv.r1 + lv.r2 > 0 ? `<i>${lv.r1}:${lv.r2}</i>` : ''}` : `${lv.r1}:${lv.r2}`)
         : started ? _t('進行中') : esc(fmtTiny(m.start));
       // no odds yet and a team without any data: the model's number would only be a default, so none is shown
-      const pr = noData(m) ? `<span class="pr nd">${_t('無資料')}</span>` : `<span class="pr">${Math.round(m.p * 100)}<em>:</em>${Math.round((1 - m.p) * 100)}</span>`;
+      const pr = noData(m) ? `<span class="pr nd">${_t('無資料')}</span>` : `<span class="pr">${ratio(m.p).join('<em>:</em>')}</span>`;
       mid = `${pr}<small class="${started || lv ? 'live' : ''}">${sub}</small>`;
     }
     const srcName = _t({ closing: _t('收盤賠率'), latest: _t('最新賠率'), model: _t('模型估計') }[m.pSrc] || '');
     const odds = m.o1 ? `\n${m.oddsBook || ''} ${m.o1} / ${m.o2}` : '';
     const head = noData(m) ? `${_t('無資料')}${_t('：')}${_t('還沒有賠率，{t} 這屆還沒有比賽資料', { t: m.noData.join(' / ') })}`
-      : m.pSrc === 'live' ? liveTitle(m).slice(1) : `${srcName} ${Math.round(m.p * 100)}% : ${Math.round((1 - m.p) * 100)}%`;
+      : m.pSrc === 'live' ? liveTitle(m).slice(1) : `${srcName} ${ratio(m.p).join('% : ')}%`;
     const clickable = hasMaps(m) || isLive(m);
     const title = `${m.a} vs ${m.b} · BO${m.bo}\n${head}${odds}\n${fmtTime(m.start)}${clickable ? `\n${_t('點一下看每張地圖比分')}` : ''}`;
     return `<div class="mt${clickable ? ' has-maps' : ''}" title="${esc(title)}"${mapsAttr(m)}><span class="s ${done ? (aw ? 'win' : 'lose') : ''}">${badge(m.a)}</span><span class="ms">${mid}</span><span class="s ${done ? (bw ? 'win' : 'lose') : ''}">${badge(m.b)}</span></div>`;
@@ -593,8 +603,8 @@
       const mark = state === 'hit' ? '<i class="mark ok">✓</i>' : state === 'miss' ? '<i class="mark bad">✕</i>' : '';
       const ti = teamIdx(name);
       const drag = editing ? ` draggable="true" data-drag="${ti}" data-unpick="${ti}"` : '';
-      const tip = `${name}${inf && state === 'open' ? _t('｜命中機率 {p}', { p: pct(inf.p, 1) }) : ''}${editing ? (app.selTeam ? _t('｜點一下換成選取的隊伍') : _t('｜拖到其他圓圈可交換，點一下移除')) : ''}`;
-      slots += `<div class="slot ${state}${editing ? ' spot' : ''}"${drag}${target} title="${esc(tip)}">${mark}${badge(name, 'big')}<small>${state === 'open' && inf ? pct(inf.p, 0) : ''}</small></div>`;
+      const tip = `${name}${inf && state === 'open' ? _t('｜命中機率 {p}', { p: pct(inf.p, 1, true) }) : ''}${editing ? (app.selTeam ? _t('｜點一下換成選取的隊伍') : _t('｜拖到其他圓圈可交換，點一下移除')) : ''}`;
+      slots += `<div class="slot ${state}${editing ? ' spot' : ''}"${drag}${target} title="${esc(tip)}">${mark}${badge(name, 'big')}<small>${state === 'open' && inf ? pct(inf.p, 0, true) : ''}</small></div>`;
     }
     const kind = cat === 'l03' ? 'elim' : 'adv';
     const sub = editing ? `<small>${filled(picks).length}/${n}${app.selTeam ? _t(' · 點圓圈放入') : ''}</small>` : '';
@@ -686,7 +696,7 @@
       const inf = isPick ? info[`${kind}|${name}`] : null;
       const mark = inf ? (inf.state === 'hit' ? '<i class="mark ok">✓</i>' : inf.state === 'miss' ? '<i class="mark bad">✕</i>' : '') : '';
       let val = '';
-      if (m && m.winner && m.score) { const [s1, s2] = m.score.split(':'); val = esc(m.a === name ? s1 : s2); } else if (m) val = noData(m) ? '—' : pct(m.a === name ? m.p : 1 - m.p, 0);
+      if (m && m.winner && m.score) { const [s1, s2] = m.score.split(':'); val = esc(m.a === name ? s1 : s2); } else if (m) val = noData(m) ? '—' : `${ratio(m.p)[m.a === name ? 0 : 1]}%`;
       const data = editing ? ` data-po="${kind}" data-slot="${slot}" data-t="${T.indexOf(name)}"` : '';
       return `<div class="pr-row${isPick ? ' picked' : ''}${won ? ' win' : ''}${lost ? ' lose' : ''}${pred ? ' pred' : ''}"${data}>${badge(name)}<span class="pn">${esc(name)}</span><span class="pv">${mark}${val}</span></div>`;
     };
@@ -782,7 +792,7 @@
     }
     const poLi = (cat, need, text, sub, key) => {
       const c = r ? poChallenge(r, cat, need) : null;
-      return li(c || '', text, sub, r && !c && !done ? pct(r[key], 0) : '');
+      return li(c || '', text, sub, r && !c && !done ? pct(r[key], 0, true) : '');
     };
     const d = view.kind === 'draft' ? view.picks : (view.picks ? { qf: view.picks.qf || [], sf: view.picks.sf || [], ch: view.picks.ch } : emptyPicks('playoffs'));
     const n = (d.qf || []).filter(Boolean).length + (d.sf || []).filter(Boolean).length + (d.ch ? 1 : 0);
