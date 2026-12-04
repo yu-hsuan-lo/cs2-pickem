@@ -445,6 +445,9 @@ body.touch-dragging { overscroll-behavior: none; }
 
 /* pass chance trend (left column) */
 .trend-read { min-height: 42px; margin-top: 8px; }
+/* the value, its change and the site's value wrap as whole pieces when the column is narrow (English) */
+.trend-read > div { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
+.trend-read > div > .td, .trend-read > div > .ts { margin-left: 0; }
 .trend-read b { font-size: 20px; color: var(--text); font-variant-numeric: tabular-nums; }
 .trend-read small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
 .trend .td { font-size: 12px; margin-left: 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
