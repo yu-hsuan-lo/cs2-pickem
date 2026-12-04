@@ -40,14 +40,13 @@ const BASE = {
   finalGap: 10 * MIN, // retries of /scores for a match the fixtures list reports finished
   oddsMissing: 45 * MIN, // pre-match odds while some match in the next 36 h has none
   odds6h: 90 * MIN, // pre-match odds while some match starts within 6 h
-  liveFirst: 35 * MIN, // first live poll (/v4/scores) after the real start
-  liveGap: 50 * MIN, // between live polls of one match
+  liveGap: 50 * MIN, // between live polls of one match (/v4/scores); the first one is at the real start
   liveMax: 4, // live polls per match
 };
 // The cron runs every minute, so the shortest intervals (2 min) are kept to the minute.
 const FLOOR = {
   fxGap: 2 * MIN, fxDue: 30 * MIN, awaitGap: 2 * MIN, finalGap: 2 * MIN,
-  oddsMissing: 15 * MIN, odds6h: 30 * MIN, liveFirst: 15 * MIN, liveGap: 2 * MIN,
+  oddsMissing: 15 * MIN, odds6h: 30 * MIN, liveGap: 2 * MIN,
 };
 // The speed at which live polls reach their floor (25); every other interval is at its floor by then.
 const MAX_SPEED = BASE.liveGap / FLOOR.liveGap;
@@ -80,7 +79,7 @@ function costAt(P, now, open, hours, liveMap) {
   for (const f of open) {
     const st = Date.parse(f.true_start || f.start_time);
     const n = (liveMap[f.id] && liveMap[f.id].n) || 0;
-    const left = Math.max(0, st + MATCH_LEN - Math.max(now, st + P.liveFirst));
+    const left = Math.max(0, st + MATCH_LEN - Math.max(now, st));
     c += 2 + Math.max(0, Math.min(P.liveMax - n, Math.floor(left / P.liveGap) + 1));
   }
   return c;
@@ -734,7 +733,7 @@ async function sync(env, { force = false } = {}) {
   }
   const realStart = (f) => Date.parse(f.true_start || f.start_time);
   const liveCands = fixtures
-    .filter((f) => f.status !== 2 && f.status !== 3 && !f.winner && elapsed(now - realStart(f), P.liveFirst) && now - realStart(f) < 6 * HOUR
+    .filter((f) => f.status !== 2 && f.status !== 3 && !f.winner && now >= realStart(f) && now - realStart(f) < 6 * HOUR
       && (!liveMap[f.id] || ((liveMap[f.id].n || 0) < P.liveMax && elapsed(now - Date.parse(liveMap[f.id].tried), P.liveGap))))
     .sort((a, b) => ((liveMap[a.id] && liveMap[a.id].tried) || '').localeCompare((liveMap[b.id] && liveMap[b.id].tried) || ''));
   for (const f of liveCands.slice(0, 4)) {
