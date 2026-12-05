@@ -106,11 +106,14 @@ h1 { font-size: 17px; margin: 0; letter-spacing: 0.04em; }
 .stab {
   flex: none; border: 0; background: transparent; border-radius: 7px; padding: 6px 12px; cursor: pointer;
   font-size: 14px; font-weight: 700; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap;
+  position: relative; z-index: 0;
 }
 .stab i { width: 7px; height: 7px; border-radius: 2px; background: var(--line2); display: inline-block; }
 .stab.live i { background: var(--hit); }
 .stab.done i { background: var(--muted); }
-.stab[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
+/* the selected tab's pill is its own layer, so it can slide over from the tab selected before (app.js renderTabs) */
+.stab[aria-selected="true"] { color: var(--accent-ink); }
+.stab[aria-selected="true"]::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--accent); transform-origin: 0 50%; }
 .stab[aria-selected="true"] i { background: var(--accent-ink); }
 .icon-btn { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; border: 1px solid var(--line); background: var(--bg2); cursor: pointer; color: var(--muted); }
 .icon-btn svg { width: 18px; height: 18px; }
@@ -201,7 +204,7 @@ h1 { font-size: 17px; margin: 0; letter-spacing: 0.04em; }
 }
 .pool.fw::before { top: calc(50% - 18px); color: var(--hit); }
 .pool.fw::after { top: calc(50% + 8px); color: var(--miss); }
-.mt { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 4px; height: 42px; }
+.mt { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 4px; height: 42px; border-radius: 8px; }
 .mt + .mt { border-top: 1px solid rgb(var(--ov) / 0.05); }
 .mt .s.lose .badge { opacity: 0.32; filter: grayscale(0.7); }
 .ms { text-align: center; font: 800 13px/1.15 system-ui, sans-serif; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -269,7 +272,7 @@ h1 { font-size: 17px; margin: 0; letter-spacing: 0.04em; }
 .bigp b { font-size: 30px; color: var(--accent); font-variant-numeric: tabular-nums; line-height: 1.1; }
 .bigp b.fail, .lb-row .pp.fail { color: var(--muted); }
 .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 6px; }
-.bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width 0.4s; }
+.bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
 .challenges { list-style: none; margin: 12px 0 0; padding: 0; }
 .challenges li { display: flex; gap: 10px; align-items: flex-start; padding: 9px 10px; border-radius: 8px; background: var(--panel2); margin-top: 6px; font-size: 13px; line-height: 1.4; }
 .challenges li.ok { background: var(--ok-row); }
@@ -578,4 +581,31 @@ body.touch-dragging { overscroll-behavior: none; }
   .brand h1 { font-size: 16px; }
   .icon-btn { width: 32px; height: 32px; }
   .icon-btn.txt { min-width: 32px; padding: 0 6px; }
+}
+
+/* ---------- motion: app.js plays most of it (see its "motion" section); these are the parts CSS can do alone ---------- */
+/* registered, so a leaderboard row's fill can slide from one pass chance to the next */
+@property --p { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
+.trend-svg .tend { transform-box: fill-box; transform-origin: center; }
+.btn, .icon-btn { transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.1s; }
+.btn:active:not(:disabled), .icon-btn:active { transform: scale(0.96); }
+@media (prefers-reduced-motion: no-preference) {
+  .maps-pop { animation: pop-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .update-bar { animation: drop-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1.15); }
+  .drag-ghost .badge { animation: lift 0.18s ease-out; }
+  .fold[open] > :not(summary) { animation: fade-in 0.25s ease-out; }
+  /* a stage with a match being played: its dot sends out a ring (app.js keeps the beat steady across re-renders) */
+  .stab.now i { animation: beat 1.6s ease-out infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn, .icon-btn { transition: none; }
+  .btn:active:not(:disabled), .icon-btn:active { transform: none; }
+}
+@keyframes pop-in { from { opacity: 0; transform: translateY(-6px) scale(0.96); } }
+@keyframes drop-in { from { opacity: 0; transform: translate(-50%, -20px); } }
+@keyframes lift { from { transform: scale(0.6); } }
+@keyframes fade-in { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes beat {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--hit) 70%, transparent); }
+  to { box-shadow: 0 0 0 6px color-mix(in srgb, var(--hit) 0%, transparent); }
 }

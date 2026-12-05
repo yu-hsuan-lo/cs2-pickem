@@ -412,6 +412,146 @@
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && app.state) { poll(); schedule(); } });
 
+  // ---------- motion ----------
+  // The regions re-render with innerHTML, so nothing on the page moves by itself. paint() remembers which view a
+  // region last showed (stage, mode, entry…): a new view plays an entrance; the same view with new data (a poll, a
+  // pick placed) plays only what changed. Elements opt in with data-k (a key that stays the same across renders),
+  // data-sig (what they show) and data-fx (how a change plays, FX below); data-flip elements also slide to a new
+  // place. Nothing moves with prefers-reduced-motion, in a hidden tab, or while the language or theme switches.
+  const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
+  const calm = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  const still = () => calm.matches || document.hidden || !!app.still || typeof document.body.animate !== 'function';
+  function play(el, frames, opts) {
+    if (!el) return null;
+    try { return el.animate(frames, Object.assign({ duration: 320, easing: EASE, fill: 'backwards' }, opts)); } catch { return null; }
+  }
+  const stagger = (els, frames, opts = {}, step = 40) => els.forEach((el, i) => play(el, frames, Object.assign({}, opts, { delay: (opts.delay || 0) + Math.min(i * step, 480) })));
+  const FADE_UP = [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }];
+  const POP = [{ opacity: 0, transform: 'scale(0.4)' }, { opacity: 1, transform: 'scale(1.12)', offset: 0.6 }, { opacity: 1, transform: 'none' }];
+  const accentRgb = () => getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb').trim() || '240 160 48';
+  // The pass chance and its bar counting to a new value. Each frame looks the number up again, so a re-render
+  // that shows the same value keeps counting; one with another value starts a new count from where this one is.
+  let counting = null;
+  function countTo(from, to) {
+    if (counting) cancelAnimationFrame(counting.raf);
+    const c = counting = { v: from, t0: performance.now(), raf: 0 };
+    const sig = String(to);
+    const step = (now) => {
+      const b = $('#left [data-k="bigp"]');
+      if (counting !== c || !b || b.dataset.sig !== sig) { if (counting === c) counting = null; return; }
+      const t = Math.min(1, (now - c.t0) / 700);
+      c.v = t < 1 ? from + (to - from) * (1 - (1 - t) ** 3) : to;
+      b.textContent = passPct(c.v);
+      const bar = $('#left .bar i');
+      if (bar) bar.style.width = `${(c.v * 100).toFixed(1)}%`;
+      if (t < 1) c.raf = requestAnimationFrame(step); else counting = null;
+    };
+    step(c.t0);
+  }
+  const sigNum = (s) => (s === 'ok' ? 1 : s === 'bad' ? 0 : s ? Number(s) : NaN);
+  // `always`: also plays when the view changes (the entrances leave these to it); k counts the changes in one paint
+  const FX = {
+    // the pass chance counts from what was shown before (0 the first time); a result (通過 / 未通過) pops in
+    num: {
+      always: true,
+      run(el, old) {
+        const sig = el.dataset.sig;
+        if (sig === 'ok' || sig === 'bad') { play(el, POP, { duration: 450 }); return; }
+        const to = sigNum(sig);
+        if (!Number.isFinite(to)) return;
+        const from = counting ? counting.v : sigNum(old);
+        countTo(Number.isFinite(from) ? from : 0, to);
+      },
+    },
+    // the trend chart: its lines draw from left to right, then their end points appear
+    draw: {
+      always: true,
+      run(svg) {
+        play($('.tdraw', svg), [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 900, easing: 'cubic-bezier(0.45, 0, 0.2, 1)' });
+        for (const d of $$('.tend', svg)) play(d, [{ opacity: 0, transform: 'scale(0)' }, { opacity: 1, transform: 'none' }], { delay: 800, duration: 280 });
+      },
+    },
+    // the Major coin turns over and the challenges done light up one by one
+    coin: {
+      always: true,
+      run(el) {
+        play($('.coin', el), [{ transform: 'perspective(240px) rotateY(0)' }, { transform: 'perspective(240px) rotateY(360deg)' }], { duration: 900 });
+        stagger($$('.coin-seg i.on', el.parentNode), [{ opacity: 0.18, transform: 'scaleY(0.3)' }, { opacity: 1, transform: 'none' }], { delay: 150, duration: 260 }, 45);
+      },
+    },
+    // a leaderboard row's fill slides to its new pass chance; a new row fades in
+    fill: {
+      run(el, old) {
+        const to = `${el.dataset.sig}%`;
+        play(el, old == null ? [{ '--p': '0%', opacity: 0 }, { '--p': to, opacity: 1 }] : [{ '--p': `${old}%` }, { '--p': to }], { duration: 700 });
+      },
+    },
+    // a team placed in a circle pops in; where the team stays, a ✓ or ✕ that came in does
+    pop: {
+      run(el, old, k) {
+        const [n0, s0] = (old || '').split('|'), [n1, s1] = el.dataset.sig.split('|');
+        const opts = { duration: 420, delay: Math.min(k * 35, 350) };
+        if (n1 && n1 !== n0) play($('.badge', el), POP, opts);
+        else if (s1 !== s0) play($('.mark', el), POP, opts);
+      },
+    },
+    // a match that ended or whose live score moved, a playoffs row that changed: it lights up and fades back
+    flash: {
+      run(el, old, k) {
+        const end = getComputedStyle(el).backgroundColor;
+        play(el, [{ backgroundColor: `rgb(${accentRgb()} / 0.35)` }, { backgroundColor: end }], { duration: 1400, easing: 'ease-out', delay: Math.min(k * 35, 350) });
+      },
+    },
+  };
+  const painted = new Map(); // region id -> the view it shows (JSON)
+  function paint(root, html, view, enter) {
+    const top = (el) => el.getBoundingClientRect().top - root.getBoundingClientRect().top;
+    const before = new Map();
+    for (const el of root.querySelectorAll('[data-k]')) before.set(el.dataset.k, { sig: el.dataset.sig, top: el.hasAttribute('data-flip') ? top(el) : null });
+    root.innerHTML = html;
+    const last = painted.get(root.id);
+    const key = JSON.stringify(view);
+    painted.set(root.id, key);
+    if (still()) return;
+    const fresh = last !== key;
+    if (fresh && enter) enter(last == null ? null : JSON.parse(last), view);
+    let k = 0;
+    for (const el of root.querySelectorAll('[data-k]')) {
+      const was = before.get(el.dataset.k);
+      const fx = FX[el.dataset.fx];
+      if (!fresh && was && was.top != null) {
+        const dy = was.top - top(el);
+        if (Math.abs(dy) > 1) play(el, [{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 500 });
+      }
+      if (fx && (!was || was.sig !== el.dataset.sig) && (!fresh || fx.always)) fx.run(el, was ? was.sig : undefined, k++);
+    }
+  }
+  // Entrances. A new stage (or the first paint) brings the bracket's columns in one after another; another entry,
+  // mode or the actual results on the same stage only pop in the picks.
+  function enterBracket(last, view) {
+    if (last && last[0] === view[0]) {
+      stagger($$('#bracket .pbox:not(.out) .slot:not(.empty) .badge, #bracket .pr-row.picked .badge, #bracket .champ .badge'), POP, { duration: 380 }, 30);
+      return;
+    }
+    stagger($$('#bracket .scol, #bracket .pocol'), FADE_UP, { duration: 420 }, 50);
+  }
+  // Another entry on the same stage keeps the panels still: its pass chance counts and its chart draws (FX).
+  function enterLeft(last, view) {
+    if (last && last[0] === view[0] && last[1] === view[1]) return;
+    stagger($$('#left > *'), FADE_UP, { duration: 380 }, 70);
+  }
+  // A new stage fills the leaderboard row by row; another entry brings in its coin panel.
+  function enterRight(last, view) {
+    if (last && last[0] === view[0]) {
+      if (last[2] !== view[2]) play($('#right .coin-panel'), FADE_UP, { duration: 380 });
+      return;
+    }
+    stagger($$('#right > .panel'), FADE_UP, { duration: 380 }, 90);
+    $$('#right .lb-row').forEach((el, i) => play(el, [{ opacity: 0, transform: 'translateX(-10px)', '--p': '0%' }, { opacity: 1, transform: 'none', '--p': `${el.dataset.sig}%` }], { duration: 650, delay: 80 + Math.min(i * 35, 500) }));
+  }
+  // the theme and the language cross-fade (View Transitions, where the browser has them)
+  const morph = (f) => (document.startViewTransition && !calm.matches && !document.hidden ? document.startViewTransition(f) : f());
+
   // ---------- rendering ----------
   function renderSync() {
     const s = app.sync || {};
@@ -437,12 +577,28 @@
     renderTeams();
   }
 
+  // a match has started and has no result yet
+  const playing = (st) => !!(st && !st.done && (st.matches || []).some((m) => !m.winner && Date.parse(m.start) <= Date.now()));
+  const PSEUDO_FX = typeof KeyframeEffect !== 'undefined' && 'pseudoElement' in KeyframeEffect.prototype;
   function renderTabs() {
     $('#eventName').textContent = `${app.state.event.name} · ${_t('作業通過機率')}`;
+    const old = $('#tabs [aria-selected="true"]');
+    const from = old && old.dataset.tab !== app.tab ? old.getBoundingClientRect() : null;
+    const idle = old && $('#tabs [aria-selected="false"]');
+    const muted = idle ? getComputedStyle(idle).color : null;
+    // a stage with a match being played: its dot beats (style.css .stab.now), in step across re-renders
+    const beat = `animation-delay:-${Date.now() % 1600}ms`;
     $('#tabs').innerHTML = app.state.stages.map((s) => {
       const stt = stageStatus(s.id);
-      return `<button class="stab ${stt.cls}" role="tab" aria-selected="${s.id === app.tab}" data-tab="${esc(s.id)}" title="${stt.label}"><i></i>${esc(_t(s.name))}</button>`;
+      const now = playing(stageRes(s.id));
+      return `<button class="stab ${stt.cls}${now ? ' now' : ''}" role="tab" aria-selected="${s.id === app.tab}" data-tab="${esc(s.id)}" title="${stt.label}"><i${now ? ` style="${beat}"` : ''}></i>${esc(_t(s.name))}</button>`;
     }).join('');
+    // the pill slides over from the tab selected before, and the text darkens as it arrives
+    const cur = $('#tabs [aria-selected="true"]');
+    if (!from || !cur || still() || !PSEUDO_FX) return;
+    const to = cur.getBoundingClientRect();
+    play(cur, [{ transform: `translateX(${from.left - to.left}px) scaleX(${from.width / to.width})` }, { transform: 'none' }], { pseudoElement: '::before', duration: 320, fill: 'none' });
+    if (muted) play(cur, [{ color: muted }, { color: getComputedStyle(cur).color }], { duration: 320, easing: 'ease-in', fill: 'none' });
   }
 
   const LOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>';
@@ -558,6 +714,13 @@
     const pre = m.pPre != null ? _t('（賽前 {a}% : {b}%）', { a: pa, b: pb }) : '';
     return `\n${liveLine(m)}\n${_t('依比分修正 {a}% : {b}%', { a, b })}${pre}`;
   }
+  // a match lights up when it ends or its live score moves (FX.flash), not when only its odds move
+  const matchFx = (m, pre) => {
+    const lv = m && !m.winner && m.live;
+    return m ? ` data-k="${pre}${esc(m.id)}" data-sig="${esc(`${m.winner || ''}|${m.score || ''}|${m.detail || ''}|${lv ? `${lv.s1}:${lv.s2} ${lv.r1}:${lv.r2}` : ''}`)}" data-fx="flash"` : '';
+  };
+  // a circle's team and whether it was hit, for FX.pop
+  const slotFx = (k, name, state) => ` data-k="${k}" data-sig="${esc(name ? `${name}|${state || ''}` : '')}" data-fx="pop"`;
   function matchHtml(m) {
     if (!m) return `<div class="mt empty">${badge(null)}<span class="ms">vs</span>${badge(null)}</div>`;
     const done = !!m.winner;
@@ -586,7 +749,7 @@
       : m.pSrc === 'live' ? liveTitle(m).slice(1) : `${srcName} ${ratio(m.p).join('% : ')}%`;
     const clickable = hasMaps(m) || isLive(m);
     const title = `${m.a} vs ${m.b} · BO${m.bo}\n${head}${odds}\n${fmtTime(m.start)}${clickable ? `\n${_t('點一下看每張地圖比分')}` : ''}`;
-    return `<div class="mt${clickable ? ' has-maps' : ''}" title="${esc(title)}"${mapsAttr(m)}><span class="s ${done ? (aw ? 'win' : 'lose') : ''}">${badge(m.a)}</span><span class="ms">${mid}</span><span class="s ${done ? (bw ? 'win' : 'lose') : ''}">${badge(m.b)}</span></div>`;
+    return `<div class="mt${clickable ? ' has-maps' : ''}" title="${esc(title)}"${mapsAttr(m)}${matchFx(m, 'm')}><span class="s ${done ? (aw ? 'win' : 'lose') : ''}">${badge(m.a)}</span><span class="ms">${mid}</span><span class="s ${done ? (bw ? 'win' : 'lose') : ''}">${badge(m.b)}</span></div>`;
   }
 
   function pickBoxHtml(cat, view, info, editing) {
@@ -597,14 +760,14 @@
       const name = picks[i];
       // In edit mode every circle is its own drop target (data-drop + data-slot).
       const target = editing ? ` data-drop="${cat}" data-slot="${i}"` : '';
-      if (!name) { slots += `<div class="slot empty${editing ? ' spot' : ''}"${target}><span class="ring">${editing ? '+' : ''}</span><small></small></div>`; continue; }
+      if (!name) { slots += `<div class="slot empty${editing ? ' spot' : ''}"${target}${slotFx(cat + i)}><span class="ring">${editing ? '+' : ''}</span><small></small></div>`; continue; }
       const inf = info[`${cat}|${name}`];
       const state = inf ? inf.state : '';
       const mark = state === 'hit' ? '<i class="mark ok">✓</i>' : state === 'miss' ? '<i class="mark bad">✕</i>' : '';
       const ti = teamIdx(name);
       const drag = editing ? ` draggable="true" data-drag="${ti}" data-unpick="${ti}"` : '';
       const tip = `${name}${inf && state === 'open' ? _t('｜命中機率 {p}', { p: pct(inf.p, 1, true) }) : ''}${editing ? (app.selTeam ? _t('｜點一下換成選取的隊伍') : _t('｜拖到其他圓圈可交換，點一下移除')) : ''}`;
-      slots += `<div class="slot ${state}${editing ? ' spot' : ''}"${drag}${target} title="${esc(tip)}">${mark}${badge(name, 'big')}<small>${state === 'open' && inf ? pct(inf.p, 0, true) : ''}</small></div>`;
+      slots += `<div class="slot ${state}${editing ? ' spot' : ''}"${drag}${target}${slotFx(cat + i, name, state)} title="${esc(tip)}">${mark}${badge(name, 'big')}<small>${state === 'open' && inf ? pct(inf.p, 0, true) : ''}</small></div>`;
     }
     const kind = cat === 'l03' ? 'elim' : 'adv';
     const sub = editing ? `<small>${filled(picks).length}/${n}${app.selTeam ? _t(' · 點圓圈放入') : ''}</small>` : '';
@@ -617,7 +780,8 @@
     let slots = '';
     for (let i = 0; i < 3; i++) {
       const t = teams[i];
-      slots += t ? `<div class="slot">${badge(t.name, 'big')}<small></small></div>` : '<div class="slot empty"><span class="ring"></span><small></small></div>';
+      const fx = slotFx(`o${rec.join('')}${i}`, t && t.name);
+      slots += t ? `<div class="slot"${fx}>${badge(t.name, 'big')}<small></small></div>` : `<div class="slot empty"${fx}><span class="ring"></span><small></small></div>`;
     }
     return `<div class="pbox elim out"><div class="pbox-h">${recText(rec)} · ${_t('淘汰')}</div><div class="slots n3">${slots}</div></div>`;
   }
@@ -633,9 +797,9 @@
     let slots = '';
     for (let i = 0; i < n; i++) {
       const t = teams[i];
-      if (!t) { slots += '<div class="slot empty"><span class="ring"></span><small></small></div>'; continue; }
+      if (!t) { slots += `<div class="slot empty"${slotFx(cat + i)}><span class="ring"></span><small></small></div>`; continue; }
       const hit = mine.has(t.name);
-      slots += `<div class="slot" title="${esc(`${t.name} ${t.rec[0]}-${t.rec[1]}${hit ? _t('｜作業猜中') : ''}`)}">${hit ? '<i class="mark ok">✓</i>' : ''}${badge(t.name, 'big')}<small>${cat === 'adv' ? `${t.rec[0]}-${t.rec[1]}` : ''}</small></div>`;
+      slots += `<div class="slot"${slotFx(cat + i, t.name, hit ? 'hit' : '')} title="${esc(`${t.name} ${t.rec[0]}-${t.rec[1]}${hit ? _t('｜作業猜中') : ''}`)}">${hit ? '<i class="mark ok">✓</i>' : ''}${badge(t.name, 'big')}<small>${cat === 'adv' ? `${t.rec[0]}-${t.rec[1]}` : ''}</small></div>`;
     }
     const kind = cat === 'l03' ? 'elim' : 'adv';
     return `<div class="pbox ${kind}"><div class="pbox-h">${_t(BOX_HEAD[cat])}</div><div class="slots n${n}">${slots}</div></div>`;
@@ -687,8 +851,10 @@
   }
 
   function poCard(x, kind, slot, picked, editing, info, T) {
-    const row = (name, pred) => {
-      if (!name) return `<div class="pr-row empty">${badge(null)}<span class="pn">${_t('待定')}</span><span class="pv"></span></div>`;
+    // a row lights up when its team, the pick on it or its ✓ / ✕ changes (FX.flash)
+    const fx = (side, sig) => ` data-k="${kind}${slot}${side}" data-sig="${esc(sig)}" data-fx="flash"`;
+    const row = (name, pred, side) => {
+      if (!name) return `<div class="pr-row empty"${fx(side, '')}>${badge(null)}<span class="pn">${_t('待定')}</span><span class="pv"></span></div>`;
       const m = x.m;
       const won = m && m.winner === name;
       const lost = m && m.winner && m.winner !== name;
@@ -698,13 +864,14 @@
       let val = '';
       if (m && m.winner && m.score) { const [s1, s2] = m.score.split(':'); val = esc(m.a === name ? s1 : s2); } else if (m) val = noData(m) ? '—' : `${ratio(m.p)[m.a === name ? 0 : 1]}%`;
       const data = editing ? ` data-po="${kind}" data-slot="${slot}" data-t="${T.indexOf(name)}"` : '';
-      return `<div class="pr-row${isPick ? ' picked' : ''}${won ? ' win' : ''}${lost ? ' lose' : ''}${pred ? ' pred' : ''}"${data}>${badge(name)}<span class="pn">${esc(name)}</span><span class="pv">${mark}${val}</span></div>`;
+      const sig = `${name}|${isPick ? 'pick' : ''}|${inf ? inf.state : ''}`;
+      return `<div class="pr-row${isPick ? ' picked' : ''}${won ? ' win' : ''}${lost ? ' lose' : ''}${pred ? ' pred' : ''}"${data}${fx(side, sig)}>${badge(name)}<span class="pn">${esc(name)}</span><span class="pv">${mark}${val}</span></div>`;
     };
     const lv = x.m && !x.m.winner && x.m.live;
     const when = !x.m || x.m.winner ? '' : lv ? `<span class="live" title="${esc(liveTitle(x.m).slice(1))}">${x.m.bo > 1 ? _t('大比分 {s}', { s: `${lv.s1}:${lv.s2}` }) : ''}${lv.r1 + lv.r2 > 0 ? ` · ${lv.r1}:${lv.r2}` : ''}</span>` : `<span>${esc(fmtShort(x.m.start))}</span>`;
     const more = hasMaps(x.m) || isLive(x.m) ? `<span class="more">${_t('每張地圖')} ▾</span>` : '';
     const meta = x.m ? `<div class="meta"><span>BO${x.m.bo}</span>${when}${more}</div>` : '';
-    return `<div class="pcard${more ? ' has-maps' : ''}"${mapsAttr(x.m)}>${meta}${row(x.a, x.predA)}${row(x.b, x.predB)}</div>`;
+    return `<div class="pcard${more ? ' has-maps' : ''}"${mapsAttr(x.m)}${matchFx(x.m, 'p')}>${meta}${row(x.a, x.predA, 'a')}${row(x.b, x.predB, 'b')}</div>`;
   }
 
   // mode: 'edit' (draft, clickable), 'picks' (the viewed entry's predicted path), 'actual' (real results only)
@@ -754,7 +921,7 @@
       <div class="pocol"><h3>${_t('八強')}</h3><div class="pocards">${qf.map((x, i) => poCard(x, 'qf', i, picked('qf', i), editing, info, T)).join('')}</div></div>
       <div class="pocol"><h3>${_t('四強')}</h3><div class="pocards">${sf.map((x, h) => card(x, 'sf', h, proj.sf && proj.sf[h])).join('')}</div></div>
       <div class="pocol"><h3>${_t('決賽')}</h3><div class="pocards">${card(fin, 'ch', 0, proj.f)}</div></div>
-      <div class="pocol"><h3>${_t('冠軍')}</h3><div class="pocards"><div class="pbox adv champ">${champHtml}</div></div></div>
+      <div class="pocol"><h3>${_t('冠軍')}</h3><div class="pocards"><div class="pbox adv champ"${slotFx('champ', champ, chInf && chInf.state)}>${champHtml}</div></div></div>
     </div>`;
   }
 
@@ -766,12 +933,13 @@
     const toggle = $('#actualToggle');
     toggle.hidden = editing || !st || !st.ready;
     $('#showActual').checked = !!app.showActual;
-    if (!st) { $('#bracket').innerHTML = ''; return; }
+    if (!st) { paint($('#bracket'), '', [app.tab, 'none']); return; }
     const showActual = !!app.showActual && !editing;
     const keep = $('#bracketScroll').scrollLeft;
-    $('#bracket').innerHTML = cfg.type === 'swiss'
+    const who = editing ? (app.edit ? app.edit.id : 'new') : view.kind === 'entry' ? view.entry.id : '';
+    paint($('#bracket'), cfg.type === 'swiss'
       ? swissHtml(st, view, editing, showActual)
-      : poHtml(st, view, editing ? 'edit' : showActual ? 'actual' : 'picks');
+      : poHtml(st, view, editing ? 'edit' : showActual ? 'actual' : 'picks'), [app.tab, app.mode, who, showActual], enterBracket);
     $('#bracketScroll').scrollLeft = keep;
   }
 
@@ -822,7 +990,7 @@
     const nextMsg = c.next ? _t('再完成 {n} 項升級{c}', { n: c.next.need - c.done, c: _t(c.next.name) }) : _t('全部挑戰完成');
     return `<div class="panel coin-panel">
       <div class="card-head"><h2>${_t('硬幣等級')}</h2><span class="muted">${_t('{a} / {b} 項挑戰', { a: c.done, b: c.total })}</span></div>
-      <div class="coin-now t-${c.tier.key}">${coinIcon(c.tier)}<div><b>${_t(c.tier.name)}</b><small>${nextMsg}</small></div></div>
+      <div class="coin-now t-${c.tier.key}" data-k="coin" data-fx="coin" data-sig="${esc(`${entry.id}|${c.tier.key}|${c.done}`)}">${coinIcon(c.tier)}<div><b>${_t(c.tier.name)}</b><small>${nextMsg}</small></div></div>
       <div class="coin-seg" style="--n:${c.total}" aria-hidden="true">${seg}</div>
       <div class="coin-lbl" style="--n:${c.total}" aria-hidden="true">${labels}</div>
       <ul class="coin-rows">${rows}</ul>
@@ -984,14 +1152,14 @@
       <div class="card-head"><h2>${_t('通過機率走勢')}</h2><span class="muted">${_t('{n} 場已打完', { n: results })}</span></div>
       <div class="trend-read" aria-live="polite"></div>
       ${key}
-      <svg class="trend-svg" viewBox="0 0 ${TW} ${TH}" role="img" aria-label="${esc(label)}">
+      <svg class="trend-svg" viewBox="0 0 ${TW} ${TH}" role="img" aria-label="${esc(label)}" data-k="trend" data-fx="draw" data-sig="${esc(`${app.tab}|${entry.id}|${shownCmp ? shownCmp.id : ''}`)}">
         ${grid}${axis}
-        <path class="tarea" d="${area}"/>${sLine ? `<path class="tline2" d="${sLine}"/>` : ''}<path class="tline" d="${line}"/>
+        <g class="tdraw"><path class="tarea" d="${area}"/>${sLine ? `<path class="tline2" d="${sLine}"/>` : ''}<path class="tline" d="${line}"/></g>
         <line class="tx" x1="0" x2="0" y1="${TT}" y2="${y(0)}" visibility="hidden"/>
         ${sLine ? '<circle class="tdot2 thov2" r="3" cx="0" cy="0" visibility="hidden"/>' : ''}
-        ${sLast ? `<circle class="tdot2" r="3" cx="${sLast.x.toFixed(1)}" cy="${sLast.y.toFixed(1)}"/>` : ''}
+        ${sLast ? `<circle class="tdot2 tend" r="3" cx="${sLast.x.toFixed(1)}" cy="${sLast.y.toFixed(1)}"/>` : ''}
         <circle class="tdot thov" r="4" cx="0" cy="0" visibility="hidden"/>
-        <circle class="tdot" r="4" cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}"/>
+        <circle class="tdot tend" r="4" cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}"/>
         <rect class="thit" x="${TL - 6}" y="0" width="${TW - TL - TR + 12}" height="${TH}"/>
       </svg>
       <details class="fold trend-list"><summary>${_t('每場變化')}</summary><ol>${rows}</ol></details>
@@ -1083,7 +1251,7 @@
   function renderLeft() {
     const st = stageRes(app.tab);
     const cfg = stageCfg(app.tab);
-    if (!st || !st.ready) { $('#left').innerHTML = `<div class="panel"><h2>${_t('作業')}</h2><p class="empty" style="margin-top:8px">${_t('對戰公布後就能填作業。')}</p></div>`; return; }
+    if (!st || !st.ready) { paint($('#left'), `<div class="panel"><h2>${_t('作業')}</h2><p class="empty" style="margin-top:8px">${_t('對戰公布後就能填作業。')}</p></div>`, [app.tab, 'none'], enterLeft); return; }
     const view = currentView();
     const editing = app.mode === 'edit';
     let head;
@@ -1100,9 +1268,11 @@
       const p = r ? r.pPass : null;
       const res = resultOf(r, cfg.type, st.done);
       const ch = challengesHtml(cfg.type, partial ? { ...view, r: null } : view, !!st.done);
+      // the number counts to a new value, a result pops in (FX.num)
+      const fx = (sig) => ` data-k="bigp" data-fx="num" data-sig="${sig}"`;
       body = res
-        ? `<div class="bigp"><span>${_t('結果')}</span><b class="${resultCls(res)}">${resultText(res)}</b></div>${ch}`
-        : `<div class="bigp"><span>${cfg.type === 'swiss' ? _t('通過機率') : _t('三關全過機率')}</span><b>${passPct(p)}</b></div>
+        ? `<div class="bigp"><span>${_t('結果')}</span><b class="${resultCls(res)}"${fx(res)}>${resultText(res)}</b></div>${ch}`
+        : `<div class="bigp"><span>${cfg.type === 'swiss' ? _t('通過機率') : _t('三關全過機率')}</span><b${fx(p == null ? '' : p)}>${passPct(p)}</b></div>
         <div class="bar"><i style="width:${p == null ? 0 : (p * 100).toFixed(1)}%"></i></div>${ch}`;
     } else {
       body = `<button class="btn primary block" style="margin-top:12px" data-act="new">${_t('＋ 填寫我的作業')}</button>`;
@@ -1110,7 +1280,8 @@
     const tr = !editing && view.kind === 'entry' ? trendHtml(view.entry, cfg) : '';
     if (!tr) trend = null;
     const wi = !editing && view.kind === 'entry' ? whatIfHtml() : '';
-    $('#left').innerHTML = `<div class="panel">${head}${body}</div>${editing ? editPanelHtml(cfg, st) : wi + tr}`;
+    const who = app.edit ? app.edit.id : view.kind === 'entry' ? view.entry.id : '';
+    paint($('#left'), `<div class="panel">${head}${body}</div>${editing ? editPanelHtml(cfg, st) : wi + tr}`, [app.tab, app.mode, who], enterLeft);
     bindTrend();
   }
 
@@ -1134,14 +1305,16 @@
       const c = site ? null : coinInfo(e);
       const coin = c ? coinIcon(c.tier, 'sm', `${_t(c.tier.name)} · ${_t('{a} / {b} 項挑戰', { a: c.done, b: c.total })}`) : '<i class="coin-sp" aria-hidden="true"></i>';
       const rk = site ? '<span class="rk"></span>' : `<span class="rk${++rank === 1 ? ' rk1' : ''}">${rank}</span>`;
-      return `<li class="lb-row${site ? ' site' : ''}${sel ? ' sel' : ''}" data-view="${esc(e.id)}" style="--p:${fill.toFixed(1)}%"${site ? ` title="${esc(_t('網站開打前推薦的組合，不列入排名'))}"` : ''}>${rk}<span class="nm">${coin}${esc(entryName(e.name))}${mine.includes(e.id) ? `<em>${_t('我')}</em>` : ''}</span>${res ? `<span class="pp ${resultCls(res)}">${resultText(res)}</span>` : `<span class="pp">${passPct(p)}</span>`}</li>`;
+      // the fill slides to a new pass chance and the row to its new place (FX.fill, data-flip)
+      return `<li class="lb-row${site ? ' site' : ''}${sel ? ' sel' : ''}" data-view="${esc(e.id)}" style="--p:${fill.toFixed(1)}%" data-k="e${esc(e.id)}" data-sig="${fill.toFixed(1)}" data-fx="fill" data-flip${site ? ` title="${esc(_t('網站開打前推薦的組合，不列入排名'))}"` : ''}>${rk}<span class="nm">${coin}${esc(entryName(e.name))}${mine.includes(e.id) ? `<em>${_t('我')}</em>` : ''}</span>${res ? `<span class="pp ${resultCls(res)}">${resultText(res)}</span>` : `<span class="pp">${passPct(p)}</span>`}</li>`;
     }).join('');
-    $('#right').innerHTML = `<div class="panel">
+    const html = `<div class="panel">
       <div class="card-head"><h2>${_t('作業排行榜')}</h2><span class="muted">${_t('{n} 份', { n: rank })}</span></div>
       ${st && st.ready && app.mode !== 'edit' ? `<button class="btn primary block" data-act="new">${_t('＋ 填寫我的作業')}</button>` : ''}
       ${list.length ? `<ol class="lb">${rows}</ol>` : `<p class="empty" style="margin-top:8px">${_t('還沒有人填作業。')}</p>`}
       <p class="hint">${_t('點名字可以在對戰表上看他的作業。')}</p>
     </div>${app.mode !== 'edit' && view.kind === 'entry' && view.entry.name !== SITE_ENTRY ? coinPanelHtml(view.entry) : ''}`;
+    paint($('#right'), html, [app.tab, app.mode, view.kind === 'entry' ? view.entry.id : ''], enterRight);
   }
 
   function heat(p) {
@@ -1465,8 +1638,8 @@
     const series = ev.target.closest('[data-maps],[data-live]');
     if (series && !ev.target.closest('[data-po]')) { openMaps(series); return; }
     closeMaps();
-    if (ev.target.closest('#langBtn')) { I18N.setLang(I18N.lang === 'en' ? 'zh' : 'en'); return; }
-    if (ev.target.closest('#themeBtn')) { I18N.toggleTheme(); return; }
+    if (ev.target.closest('#langBtn')) { morph(() => I18N.setLang(I18N.lang === 'en' ? 'zh' : 'en')); return; }
+    if (ev.target.closest('#themeBtn')) { morph(() => I18N.toggleTheme()); return; }
     if (ev.target.closest('[data-act="reload"]')) { location.reload(); return; }
     if (ev.target.closest('[data-act="dismissUpdate"]')) { app.dismissedBuild = app.cfg && app.cfg.build; $('#updateBar').remove(); return; }
     if (ev.target.closest('#refresh')) {
@@ -1653,11 +1826,16 @@
     b.setAttribute('aria-label', label);
   }
   I18N.onChange(() => {
-    renderSwitches();
-    renderSync();
-    renderAll();
-    const bar = $('#updateBar');
-    if (bar) { bar.remove(); showUpdate(); }
+    app.still = true; // the page cross-fades instead (morph); nothing in it should move on its own
+    try {
+      renderSwitches();
+      renderSync();
+      renderAll();
+      const bar = $('#updateBar');
+      if (bar) { bar.remove(); showUpdate(); }
+    } finally {
+      app.still = false;
+    }
   });
   renderSwitches();
 
