@@ -2,6 +2,10 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "cs2",
   "main": "src/worker.js",
+  // served only at cs2.majorpickem.workers.dev; per-version preview URLs (<version>-cs2.majorpickem.workers.dev)
+  // stay off, because old versions would otherwise remain reachable against the live database
+  "workers_dev": true,
+  "preview_urls": false,
   "compatibility_date": "2026-10-01",
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "d1_databases": [
