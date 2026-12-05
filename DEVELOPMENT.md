@@ -2,6 +2,8 @@
 
 [CS2 作業通過機率](README.md)的開發、部署和維護說明。網站介紹見 [README](README.md)。
 
+英文版見 [DEVELOPMENT.en.md](DEVELOPMENT.en.md)。改其中一份時，另一份也要一起改。
+
 ## 網址與部署
 
 - 網站：<https://cs2.majorpickem.workers.dev/>
@@ -286,7 +288,7 @@ README 裡的賽事名稱和截圖（`docs/`）也要一起換。
   - 要接受 gzip，不然會回 406。
   - User-Agent 要有聯絡方式（Worker secret `LIQUIPEDIA_UA`）。
   - 結果要盡量快取，不能爬 HTML 頁面。
-  - 內容是 CC-BY-SA，要註明出處：頁尾「資料來源」列了 Liquipedia（依使用者要求只放文字，不加連結和授權說明），README 有連結。
+  - 內容是 CC-BY-SA，要註明出處：頁尾「資料來源」列了 Liquipedia（依使用者要求只放文字，不加連結和授權說明）。
 
 ## 進行中比賽的影響
 

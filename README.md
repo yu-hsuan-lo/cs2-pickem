@@ -78,4 +78,4 @@ Now tracking: **PGL Major Singapore 2026**.
 3. **Live matches**: the free data has no in-play odds, so the model works out a per-round win rate from the pre-match odds and computes the series win chance from the current map and round score. Rounds aren't fully independent (economy, momentum), so a lead counts for 80% of what the plain model says. The 0.8 was calibrated against the actual results of 143 matches.
 4. **Auto-updates**: the server checks every minute and paces how often it fetches fixtures, scores and odds to fit its API quota.
 
-Developer notes (in Chinese), including deployment and the technical architecture: [DEVELOPMENT.md](DEVELOPMENT.md).
+Developer notes, including deployment and the technical architecture: [DEVELOPMENT.en.md](DEVELOPMENT.en.md).
