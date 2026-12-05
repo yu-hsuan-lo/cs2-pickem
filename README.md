@@ -40,18 +40,6 @@ CS2 Major 觀眾通行證的「賽事競猜挑戰」（Pick'Em）作業，到底
 3. **比賽進行中**：免費資料拿不到滾球賠率，所以改從賽前勝率反推每回合的勝率，再依目前的地圖和回合比分算出整場勝率。回合之間並不完全獨立（經濟、氣勢），所以領先的效果打八折；0.8 這個數字是用 143 場比賽的實際結果校正出來的。
 4. **自動更新**：伺服器每分鐘檢查一次，依剩下的 API 額度決定多久抓一次賽程、比分和賠率。
 
-### 注意事項
-
-- 這是玩家自己做的非官方網站，和 Valve、PGL 沒有關係。
-- 機率是模型估計，不是保證。賠率只用來估算勝率，網站不涉及任何下注。
-- 這裡的作業只是方便追蹤，不會同步到遊戲裡。請輸入你在遊戲內實際填的作業。
-- 這屆還沒打過比賽的隊伍（例如 Stage 3 才加入的）在開盤前沒有資料，對戰會顯示「無資料」，也不顯示可能的對戰組合；這段期間的通過機率參考價值比較低。
-
-### 資料來源
-
-- 賽程、比分、賠率：[OddsPapi](https://oddspapi.io/)
-- 地圖名稱、每張地圖比分、瑞士輪種子：[Liquipedia](https://liquipedia.net/counterstrike/)（CC BY-SA）
-
 開發、部署與技術架構，請看 [DEVELOPMENT.md](DEVELOPMENT.md)。
 
 ---
@@ -89,17 +77,5 @@ Now tracking: **PGL Major Singapore 2026**.
    The simulation runs in your browser with a fixed random seed, so everyone sees the same numbers for the same data.
 3. **Live matches**: the free data has no in-play odds, so the model works out a per-round win rate from the pre-match odds and computes the series win chance from the current map and round score. Rounds aren't fully independent (economy, momentum), so a lead counts for 80% of what the plain model says. The 0.8 was calibrated against the actual results of 143 matches.
 4. **Auto-updates**: the server checks every minute and paces how often it fetches fixtures, scores and odds to fit its API quota.
-
-### Good to know
-
-- This is an unofficial fan project, not affiliated with Valve or PGL.
-- The odds are model estimates, not guarantees. Bookmaker prices are only used to estimate win chances; there's no betting here.
-- Picks entered here are for tracking only and don't sync with the game. Enter the picks you actually locked in-game.
-- Teams that haven't played at this Major yet (like the Stage 3 invites) have no data until their odds are out. Their matches show "No data", projected matchups are hidden, and the odds in the meantime are rough.
-
-### Data
-
-- Fixtures, scores and odds: [OddsPapi](https://oddspapi.io/)
-- Map names, per-map scores and Swiss seeding: [Liquipedia](https://liquipedia.net/counterstrike/) (CC BY-SA)
 
 Developer notes (in Chinese), including deployment and the technical architecture: [DEVELOPMENT.md](DEVELOPMENT.md).
