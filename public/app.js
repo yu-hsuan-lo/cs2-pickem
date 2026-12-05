@@ -181,12 +181,16 @@
   }
   function certainty(r, type) {
     if (!r) return null;
+    // sim-core's verdict (evalSwiss / evalPO): it also counts the matches already drawn, so two picks that meet
+    // settle an entry before its 6th wrong pick; the plain count below only for an older sim-core.js still cached
+    if (r.sure !== undefined) return r.sure;
     if (type === 'swiss') return r.hit >= 5 ? 'ok' : r.miss >= 6 ? 'bad' : null;
     const c = [poChallenge(r, 'qf', 2), poChallenge(r, 'sf', 1), poChallenge(r, 'ch', 1)];
     if (c.includes('bad')) return 'bad';
     return c.every((x) => x === 'ok') ? 'ok' : null;
   }
-  // An entry that is already decided (5 correct or 6 wrong, a playoffs challenge out of reach) and every entry of a
+  // An entry that is already decided (5 correct or 6 wrong, or as good as that whoever wins the matches already drawn; a
+  // playoffs challenge out of reach) and every entry of a
   // finished stage has no chance left to show: 'ok' if it passed, 'bad' if not, null while it is still open.
   function resultOf(r, type, done) {
     if (!r) return null;
@@ -654,7 +658,8 @@
     if (cert === 'ok' || cert === 'bad') return null;
     const w = st.whatIf.find((x) => x.id === id);
     const pass = w && w.pass[view.entry.id];
-    return pass && pass[0] != null && pass[1] != null ? { w, pass, cur: view.r.pPass, entry: view.entry, cfg } : null;
+    const sure = (w && w.sure && w.sure[view.entry.id]) || [null, null];
+    return pass && pass[0] != null && pass[1] != null ? { w, pass, sure, cur: view.r.pPass, entry: view.entry, cfg } : null;
   }
   // A change within two standard errors (se) has no reliable direction: it is shown as ±size, without ▲▼ or colour.
   // Used by the what-if list and the trend chart.
@@ -672,8 +677,9 @@
   // what-if: both sides of the match and the current chance come from runs of about n
   const whatIfDelta = (d, v, n) => deltaSpan(d, changeSe(v, n || 10000, v, n || 10000));
   function whatIfRows(x, m) {
-    const row = (team, p, v) => `<div class="wi-r"><span class="wi-t">${_t('{team} 贏', { team: esc(team) })}<small>${_t('勝率 {p}', { p: pct(p, 0) })}</small></span><b>${pct(v, 1)}</b>${whatIfDelta(v - x.cur, v, x.w.n)}</div>`;
-    return row(x.w.a, x.w.p, x.pass[0]) + row(x.w.b, 1 - x.w.p, x.pass[1]) + (m && m.live ? `<p class="wi-live">${esc(liveLine(m))}</p>` : '');
+    // a result that would settle the entry shows its real 0% or 100%; otherwise a chance never rounds to them
+    const row = (team, p, v, sure) => `<div class="wi-r"><span class="wi-t">${_t('{team} 贏', { team: esc(team) })}<small>${_t('勝率 {p}', { p: pct(p, 0) })}</small></span><b>${pct(v, 1, !sure)}</b>${whatIfDelta(v - x.cur, v, x.w.n)}</div>`;
+    return row(x.w.a, x.w.p, x.pass[0], x.sure[0]) + row(x.w.b, 1 - x.w.p, x.pass[1], x.sure[1]) + (m && m.live ? `<p class="wi-live">${esc(liveLine(m))}</p>` : '');
   }
   const passWord = (cfg) => (cfg.type === 'swiss' ? _t('通過機率') : _t('三關全過機率'));
   // left panel: every match in progress, for the viewed entry
@@ -953,9 +959,11 @@
       const d = view.picks || emptyPicks('swiss');
       const n = draftCount('swiss', d);
       const cert = certainty(r, 'swiss');
+      // settled before 5 correct or 6 wrong: picks that meet in the matches already drawn (sim-core swissSure)
+      const early = !!(cert && r && r.hit < 5 && r.miss < 6);
       return `<ul class="challenges">
         ${li(n === 10 ? 'ok' : 'todo', _t('填完全部 10 個預測'), `${n} / 10`)}
-        ${li(cert || '', _t('答對 5 個以上就過關'), !r ? _t('選完後開始計算') : done ? _t('答對 {h} 個 · 答錯 {m} 個', { h: r.hit, m: r.miss }) : _t('已中 {h} · 已錯 {m} · 期望答對 {e}', { h: r.hit, m: r.miss, e: r.exp.toFixed(1) }), r && !cert && !done ? passPct(r.pPass) : '')}
+        ${li(cert || '', _t('答對 5 個以上就過關'), !r ? _t('選完後開始計算') : done ? _t('答對 {h} 個 · 答錯 {m} 個', { h: r.hit, m: r.miss }) : early ? _t(cert === 'ok' ? '已中 {h} · 已錯 {m} · 已排定的對戰不論誰贏，都至少答對 5 個' : '已中 {h} · 已錯 {m} · 已排定的對戰不論誰贏，都到不了 5 個', { h: r.hit, m: r.miss }) : _t('已中 {h} · 已錯 {m} · 期望答對 {e}', { h: r.hit, m: r.miss, e: r.exp.toFixed(1) }), r && !cert && !done ? passPct(r.pPass) : '')}
       </ul>`;
     }
     const poLi = (cat, need, text, sub, key) => {
@@ -1088,12 +1096,18 @@
     }
     if (!h || !h.steps.length || !h.p[entry.id]) return '';
     // n = runs behind each point: N_HIST for the replay, the main pass for the current chance
-    const pts = h.p[entry.id].map((v, i) => ({ v, step: i ? h.steps[i - 1] : null, n: N_HIST }));
+    // sure: the entry was settled at that point (sim-core's replay), so its 0% or 100% is real; a replay kept from an
+    // older version has none and shows every point as a chance
+    const sureAt = (id, i) => (h.sure && h.sure[id] ? h.sure[id][i] : null);
+    const pts = h.p[entry.id].map((v, i) => ({ v, step: i ? h.steps[i - 1] : null, n: N_HIST, sure: sureAt(entry.id, i) }));
     const curOf = (e) => (e.r ? (certainty(e.r, cfg.type) === 'ok' ? 1 : certainty(e.r, cfg.type) === 'bad' ? 0 : e.r.pPass) : null);
     const cur = curOf(entry);
     const live = ((stageRes(app.tab) || {}).matches || []).some((m) => m.live && !m.winner);
     const curN = (app.res && app.res.N) || N_SIMS;
-    if (cur != null) { if (live) pts.push({ v: cur, now: true, n: curN }); else Object.assign(pts[pts.length - 1], { v: cur, n: curN }); }
+    if (cur != null) {
+      const sure = certainty(entry.r, cfg.type);
+      if (live) pts.push({ v: cur, now: true, n: curN, sure }); else Object.assign(pts[pts.length - 1], { v: cur, n: curN, sure });
+    }
     const first = pts.findIndex((x) => x.v != null);
     if (first < 0) return '';
     const n = pts.length;
@@ -1108,10 +1122,10 @@
     const others = ((stageRes(app.tab) || {}).entries || []).filter((e) => e.id !== entry.id);
     const byName = (nm) => others.find((e) => normName(e.name) === normName(nm)) || null;
     const cmp = app.trendCmp === '' ? null : (app.trendCmp && byName(app.trendCmp)) || (entry.name === SITE_ENTRY ? null : byName(SITE_ENTRY));
-    let sp = cmp && h.p[cmp.id] ? h.p[cmp.id].map((v) => ({ v })) : null;
+    let sp = cmp && h.p[cmp.id] ? h.p[cmp.id].map((v, i) => ({ v, sure: sureAt(cmp.id, i) })) : null;
     if (sp) {
-      const sc = curOf(cmp);
-      if (pts[n - 1].now) sp.push({ v: sc }); else if (sc != null) sp[sp.length - 1].v = sc;
+      const sc = curOf(cmp), sure = certainty(cmp.r, cfg.type);
+      if (pts[n - 1].now) sp.push({ v: sc, sure }); else if (sc != null) Object.assign(sp[sp.length - 1], { v: sc, sure });
       if (sp.length !== n) sp = null;
     }
     if (sp) sp.forEach((p, i) => { p.x = x(i); p.y = p.v == null ? null : y(p.v); });
@@ -1136,13 +1150,13 @@
     // one row per map (and the live score now), newest first; each change counts from the point before it
     const rows = pts.map((p, k) => {
       if (k <= first) return '';
-      return `<li><span class="tm">${p.now ? _t('現在（比賽進行中）') : `${esc(roundName(p.step.round))} · ${stepText(p.step, true)}`}</span><span class="tv">${pct(p.v, 0)}</span>${trendDelta(p, pts[k - 1], deltaSpan)}</li>`;
+      return `<li><span class="tm">${p.now ? _t('現在（比賽進行中）') : `${esc(roundName(p.step.round))} · ${stepText(p.step, true)}`}</span><span class="tv">${ptPct(p, 0)}</span>${trendDelta(p, pts[k - 1], deltaSpan)}</li>`;
     }).reverse().join('');
     const results = h.steps.filter((x) => x.kind === 'result').length;
     const label = sShown.length
-      ? _t('{n} 的通過機率走勢，從 {a} 到 {b}；{s}從 {c} 到 {d}', { n: entryName(entry.name), a: pct(pts[first].v, 0), b: pct(last.v, 0), s: entryName(cmp.name), c: pct(sShown[0].v, 0), d: pct(sShown[sShown.length - 1].v, 0) })
-      : entry.name === SITE_ENTRY ? _t('網站最佳預測的通過機率走勢，從 {a} 到 {b}', { a: pct(pts[first].v, 0), b: pct(last.v, 0) })
-        : _t('{n} 的通過機率走勢，從 {a} 到 {b}', { n: entryName(entry.name), a: pct(pts[first].v, 0), b: pct(last.v, 0) });
+      ? _t('{n} 的通過機率走勢，從 {a} 到 {b}；{s}從 {c} 到 {d}', { n: entryName(entry.name), a: ptPct(pts[first], 0), b: ptPct(last, 0), s: entryName(cmp.name), c: ptPct(sShown[0], 0), d: ptPct(sShown[sShown.length - 1], 0) })
+      : entry.name === SITE_ENTRY ? _t('網站最佳預測的通過機率走勢，從 {a} 到 {b}', { a: ptPct(pts[first], 0), b: ptPct(last, 0) })
+        : _t('{n} 的通過機率走勢，從 {a} 到 {b}', { n: entryName(entry.name), a: ptPct(pts[first], 0), b: ptPct(last, 0) });
     // the key names both lines; the dashed one's name is the menu that picks whom to compare with
     const shownCmp = sShown.length ? cmp : null;
     const opt = (value, text, sel) => `<option value="${esc(value)}"${sel ? ' selected' : ''}>${esc(text)}</option>`;
@@ -1165,6 +1179,8 @@
       <details class="fold trend-list"><summary>${_t('每場變化')}</summary><ol>${rows}</ol></details>
     </div>`;
   }
+  // a trend point's chance: 0% or 100% only where the entry was settled then (point.sure)
+  const ptPct = (p, d) => pct(p.v, d, !p.sure);
   function deltaText(d) {
     if (Math.abs(d) < 0.0005) return '±0';
     return `${d > 0 ? '▲' : '▼'}${Math.abs(d * 100).toFixed(1)}`;
@@ -1211,7 +1227,7 @@
     read.textContent = '';
     const top = document.createElement('div');
     const val = document.createElement('b');
-    val.textContent = pct(q.v, 1);
+    val.textContent = ptPct(q, 1);
     top.appendChild(val);
     if (prev && prev.v != null) {
       const x = trendDelta(q, prev, deltaParts);
@@ -1224,7 +1240,7 @@
     if (s) {
       const sv = document.createElement('span');
       sv.className = 'ts';
-      sv.textContent = `${trend.cmpName} ${pct(s.v, 1)}`;
+      sv.textContent = `${trend.cmpName} ${ptPct(s, 1)}`;
       top.appendChild(sv);
     }
     const sub = document.createElement('small');

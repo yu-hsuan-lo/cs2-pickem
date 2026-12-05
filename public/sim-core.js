@@ -535,6 +535,34 @@
     return l >= 3 ? 'miss' : 'open';
   }
 
+  // Whether the matches drawn so far already settle a Swiss entry: 'ok' when every way they can end leaves it at
+  // least 5 correct, 'bad' when every way leaves it short of 5 even if all its other open picks come good, null
+  // otherwise. Rounds not drawn yet count as open for every team, so this can miss an entry that is settled (two
+  // picks that will have to meet in a later round) but never calls one settled that is not. Without drawn matches
+  // it is the plain count: 5 correct, or 6 wrong.
+  function swissSure(S, sel) {
+    const open = S.matches.filter((m) => m.winner < 0 && m.a >= 0 && m.b >= 0);
+    if (open.length > 12) return null;
+    const R = { record: S.record.map((r) => r.slice()) };
+    let lo = Infinity, hi = -Infinity;
+    const go = (i) => {
+      if (i === open.length) {
+        let sure = 0, may = 0;
+        for (const x of sel) { const s = swissPickState(R, x.cat, x.t); if (s === 'hit') sure++; else if (s === 'open') may++; }
+        lo = Math.min(lo, sure); hi = Math.max(hi, sure + may);
+        return;
+      }
+      const m = open[i];
+      for (const [w, l] of [[m.a, m.b], [m.b, m.a]]) {
+        R.record[w][0]++; R.record[l][1]++;
+        go(i + 1);
+        R.record[w][0]--; R.record[l][1]--;
+      }
+    };
+    go(0);
+    return lo >= 5 ? 'ok' : hi < 5 ? 'bad' : null;
+  }
+
   function evalSwiss(C, picks) {
     const { S, out, N } = C;
     const T = S.teams.length;
@@ -558,6 +586,7 @@
     return {
       pPass: pass / N, exp: sum / N, dist: Array.from(dist, (d) => d / N), picks: picksOut,
       hit: picksOut.filter((x) => x.state === 'hit').length, miss: picksOut.filter((x) => x.state === 'miss').length,
+      sure: swissSure(S, sel),
     };
   }
 
@@ -592,9 +621,17 @@
     qf.forEach((t, i) => picksOut.push({ cat: 'qf', name: picks.qf[i], p: hq[i] / N, state: poPickState(P, 1, t) }));
     sf.forEach((t, i) => picksOut.push({ cat: 'sf', name: picks.sf[i], p: hs[i] / N, state: poPickState(P, 2, t) }));
     if (picks && picks.ch) picksOut.push({ cat: 'ch', name: picks.ch, p: hc / N, state: poPickState(P, 3, ch) });
+    // settled: a challenge out of reach fails the entry, all three done pass it (as swissSure for the Swiss stages)
+    const challenge = (cat, need) => {
+      const ps = picksOut.filter((x) => x.cat === cat);
+      if (ps.filter((x) => x.state === 'hit').length >= need) return 'ok';
+      return ps.length - ps.filter((x) => x.state === 'miss').length < need ? 'bad' : null;
+    };
+    const ch3 = [challenge('qf', 2), challenge('sf', 1), challenge('ch', 1)];
     return {
       pPass: all / N, pQF: a / N, pSF: b / N, pCH: c / N, exp: exp / N, picks: picksOut,
       hit: picksOut.filter((x) => x.state === 'hit').length, miss: picksOut.filter((x) => x.state === 'miss').length,
+      sure: ch3.includes('bad') ? 'bad' : ch3.every((x) => x === 'ok') ? 'ok' : null,
     };
   }
 
@@ -815,8 +852,9 @@
     const entries = (state.entries || []).filter((e) => e.stage === stageId);
     const seed = (((state.v || 1) * 7919) >>> 0) + strHash(st.id) + 1;
     const t0 = Math.min(...all.map((f) => Date.parse(f.start)));
-    const p = {};
-    for (const e of entries) p[e.id] = [];
+    // p: each entry's pass chance at each step; sure: whether it was already settled then (evalSwiss / evalPO)
+    const p = {}, sure = {};
+    for (const e of entries) { p[e.id] = []; sure[e.id] = []; }
     let rounds = new Map();
     for (let k = 0; k <= events.length; k++) {
       const t = k ? events[k - 1].t : t0;
@@ -844,7 +882,7 @@
       const X = prep[st.id];
       applyLive(X, R);
       if (k === events.length) rounds = new Map(X.matches.map((m) => [m.id, m.round]));
-      if (!X.ready) { for (const e of entries) p[e.id].push(null); continue; }
+      if (!X.ready) { for (const e of entries) { p[e.id].push(null); sure[e.id].push(null); } continue; }
       let C;
       if (X.type === 'swiss') {
         X.seed = computeSeeds(X, R, seedOrder(state, st.id));
@@ -857,6 +895,7 @@
       for (const e of entries) {
         const r = C.S ? evalSwiss(C, e.picks) : evalPO(C, e.picks);
         p[e.id].push(r ? r.pPass : null);
+        sure[e.id].push(r ? r.sure : null);
       }
     }
     const steps = events.map((ev) => ({
@@ -867,7 +906,7 @@
       bo: boOf.get(ev.f.id) || boFromScore(ev.f.score) || null,
       inferred: ev.kind === 'result' && ev.f.wsrc === 'inferred',
     }));
-    return { steps, p };
+    return { steps, p, sure };
   }
 
   // Pass chance of every entry of a stage if a match in progress ends with each side winning: the stage is
@@ -875,7 +914,8 @@
   const WHATIF_N = 100000;
   function whatIf(state, st, X, R, n, seed, entries) {
     return X.matches.filter((m) => m.pLive && m.winner < 0).map((m) => {
-      const pass = {};
+      // sure: whether that result would settle the entry (evalSwiss / evalPO), so a real 0% is told from a tiny chance
+      const pass = {}, sure = {};
       for (const w of [1, 2]) {
         const fixtures = (state.fixtures || []).map((f) => (f.id === m.id
           ? Object.assign({}, f, { winner: w, wsrc: 'whatif', score: null, detail: null, maps: null, live: null, status: 2 }) : f));
@@ -891,9 +931,10 @@
         for (const e of entries) {
           const r = C.S ? evalSwiss(C, e.picks) : evalPO(C, e.picks);
           (pass[e.id] = pass[e.id] || [null, null])[w - 1] = r ? r.pPass : null;
+          (sure[e.id] = sure[e.id] || [null, null])[w - 1] = r ? r.sure : null;
         }
       }
-      return { id: m.id, a: X.teams[m.a], b: X.teams[m.b], p: m.pA, n, pass };
+      return { id: m.id, a: X.teams[m.a], b: X.teams[m.b], p: m.pA, n, pass, sure };
     });
   }
 

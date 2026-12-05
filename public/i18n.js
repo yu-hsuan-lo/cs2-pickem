@@ -148,6 +148,8 @@
     '答對 5 個以上就過關': 'Get 5+ correct to pass',
     '已中 {h} · 已錯 {m} · 期望答對 {e}': '{h} correct · {m} wrong · {e} expected',
     '答對 {h} 個 · 答錯 {m} 個': '{h} correct · {m} wrong',
+    '已中 {h} · 已錯 {m} · 已排定的對戰不論誰贏，都至少答對 5 個': '{h} correct · {m} wrong · 5+ whoever wins the matches already drawn',
+    '已中 {h} · 已錯 {m} · 已排定的對戰不論誰贏，都到不了 5 個': '{h} correct · {m} wrong · can’t reach 5, whoever wins the matches already drawn',
     '結果': 'Result',
     '通過': 'Passed',
     '未通過': 'Failed',
