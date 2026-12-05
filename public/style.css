@@ -369,7 +369,8 @@ textarea { width: 100%; min-height: 160px; padding: 8px; border-radius: 8px; bor
 .logo-row .lname { flex: 1; min-width: 160px; }
 .logo-row .lname small { color: var(--muted); margin-left: 6px; }
 .logo-row .badge { width: 44px; height: 44px; }
-.logo-row input[type=file] { max-width: 210px; font-size: 12px; }
+/* a label stands in for the file input, whose own button and file name are in the browser's language */
+.logo-row label.btn { cursor: pointer; }
 /* "顯示實際結果" toggle under the bracket (bottom-right, like the in-game final-standings switch) */
 .bracket-foot { display: flex; justify-content: flex-end; margin: 4px 4px 10px; }
 .bracket-foot[hidden] { display: none; }

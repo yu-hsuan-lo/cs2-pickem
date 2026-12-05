@@ -29,7 +29,6 @@
     return /^zh\b/i.test(l) ? 'zh' : 'en';
   };
   let lang = read('lang') === 'en' || read('lang') === 'zh' ? read('lang') : browserLang();
-  if (root.hasAttribute('data-fixed-lang')) lang = 'zh';
 
   const EN = {
     // page shell (index.html)
@@ -280,6 +279,109 @@
     '請求太頻繁，請稍後再試': 'Slow down — too many requests',
     '不接受跨站請求': 'Cross-site requests aren’t allowed',
     '伺服器錯誤': 'Server error',
+
+    // admin page (admin.html, admin.js) and the errors only it gets (src/worker.js)
+    '作業網站管理': "CS2 Pick'Em Odds admin",
+    '← 回到排行榜': '← Back to the leaderboard',
+    '登入': 'Log in',
+    '管理員密碼': 'Admin password',
+    '資料同步': 'Data sync',
+    '從 Liquipedia 更新': 'Update from Liquipedia',
+    '立即同步（會用 API 額度）': 'Sync now (uses API quota)',
+    'OddsPapi 金鑰': 'OddsPapi keys',
+    '先用管理頁新增的金鑰，都用完才用 Worker secret；同一組裡每次請求都用剩餘額度最多的那把。所有金鑰的額度加總後分配到每天。新增前會先向 OddsPapi 確認金鑰有效（查詢不花額度）。停用的金鑰隨時可以恢復。':
+      'Keys added here are used first, and the Worker secrets only once those are used up; within each group, every request goes to the key with the most quota left. The quotas of all keys are added up and spread over the days. A new key is checked with OddsPapi before it’s added (the check costs no quota). A disabled key can be restored at any time.',
+    '新增金鑰': 'Add key',
+    '比賽結果': 'Match results',
+    '只顯示沒有勝方的已開賽比賽': 'Only started matches without a winner',
+    'API 沒給比分的比賽，開賽 3 小時後會自動從 Liquipedia 補結果；補不到再在這裡手動指定勝方。手動結果不會被 API 蓋掉；按「清除」會交回自動判斷。':
+      'When the API has no score for a match, the result is filled in from Liquipedia 3 hours after the start; if that fails too, set the winner here. A manual result is never overwritten by the API; “Clear” hands the match back to the automatic sources.',
+    '種子順序（選填）': 'Seed order (optional)',
+    '只影響未來輪次配對時的同分排序。不填就用 Liquipedia 的官方種子，讀不到時依第 1 輪對戰和實力值推算。要改才填：一行一隊，從 1 號種子開始。':
+      'Only affects how tied teams are ordered when future rounds are paired. Left empty, the official seeding from Liquipedia is used, or, when that can’t be read, an order worked out from round 1 and the ratings. Only fill it in to change it: one team per line, starting with seed 1.',
+    '儲存': 'Save',
+    '清除覆寫': 'Clear override',
+    '1 號種子隊名\n2 號種子隊名\n…': 'Seed 1 team\nSeed 2 team\n…',
+    '淘汰賽對陣順序（選填）': 'Playoff bracket order (optional)',
+    '預設依八強賽時間排序：第 1、2 場勝方打一場四強，第 3、4 場勝方打另一場。四強對戰公布後會自動修正。':
+      'By default the quarterfinals are ordered by start time: the winners of matches 1 and 2 meet in one semifinal, and the winners of 3 and 4 in the other. This corrects itself once the semifinals are drawn.',
+    '隊伍 Logo': 'Team logos',
+    '只顯示還沒有 logo 的隊伍': 'Only teams without a logo',
+    '上傳 PNG／JPG／SVG／WebP 都可以，會自動縮成 128×128 透明 PNG。沒有 logo 的隊伍會顯示隊名縮寫。':
+      'Upload a PNG, JPG, SVG or WebP; it’s resized to a 128×128 transparent PNG. Teams without a logo show an abbreviation of their name.',
+    '作業管理': 'Entries',
+    '、': ', ',
+    '；': '; ',
+    '（{d}）': ' ({d})',
+    '未開始': 'Not started',
+    '已取消': 'Cancelled',
+    '更新速度 ×{s}：賽程每 {f} 分鐘，比賽中比分每 {l} 分鐘': 'Speed ×{s}: fixtures every {f} min, live scores every {l} min',
+    'API 額度：{u} / {l}　今天還可用：{b}': 'API quota: {u} / {l} · Left today: {b}',
+    '上次排程：{r}　賽程：{f}　賠率：{o}': 'Last run: {r} · Fixtures: {f} · Odds: {o}',
+    '還沒有紀錄': 'Nothing logged yet',
+    ' · 已用 {u}/{l}，剩 {r}': ' · used {u}/{l}, {r} left',
+    ' · 額度下次排程時查詢': ' · quota checked on the next run',
+    '管理頁新增': 'Added here',
+    '停用': 'Disable',
+    '已停用': 'Disabled',
+    '恢復': 'Restore',
+    '已恢復': 'Restored',
+    '已新增 {k}（本月已用 {u}/{l}）': 'Added {k} ({u}/{l} used this month)',
+    '{t} 勝': '{t} won',
+    '沒有需要處理的比賽。': 'No matches need attention.',
+    '目前使用：上面手動填的順序。': 'In use: the order entered above.',
+    '目前使用：Liquipedia 官方種子 {l}': 'In use: the official seeding from Liquipedia: {l}',
+    '目前使用：依第 1 輪對戰和實力值推算（還沒讀到 Liquipedia 的官方種子）。': 'In use: an order worked out from round 1 and the ratings (the official seeding from Liquipedia hasn’t been read yet).',
+    '這個階段的隊伍：{l}': 'Teams in this stage: {l}',
+    '這個階段還沒有對戰資料。': 'No matches for this stage yet.',
+    '八強對戰還沒公布。': 'The quarterfinals aren’t drawn yet.',
+    '上半區 第 {n} 場': 'Top half, match {n}',
+    '下半區 第 {n} 場': 'Bottom half, match {n}',
+    '刪除': 'Delete',
+    '上傳': 'Upload',
+    '全部隊伍都有 logo 了。': 'Every team has a logo.',
+    '讀不到這張圖片': 'Couldn’t read that image',
+    '最後修改 {t}': 'last edited {t}',
+    '還沒有作業。': 'No entries yet.',
+    '已上傳': 'Uploaded',
+    '同步中…（最多約 30 秒）': 'Syncing… (up to about 30 s)',
+    '同步完成': 'Sync done',
+    '更新中…': 'Updating…',
+    '{s}：地圖名稱 {u} 場、結果 {r} 場': '{s}: map names: {u}, results: {r}',
+    '{s}：失敗（HTTP {st}）': '{s}: failed (HTTP {st})',
+    '，{c}': ', {c}',
+    '沒有需要從 Liquipedia 補的比賽': 'Nothing needs filling in from Liquipedia',
+    '已儲存': 'Saved',
+    '已清除': 'Cleared',
+    '四個位置要選不同的比賽': 'Pick a different match for each of the four slots',
+    '已更新': 'Updated',
+    '停用金鑰 {k}？之後可以在這裡恢復。': 'Disable key {k}? You can restore it here later.',
+    '確定刪除這個 logo？': 'Delete this logo?',
+    '密碼錯太多次，請一小時後再試': 'Too many wrong passwords — try again in an hour',
+    '沒有設定 LIQUIPEDIA_UA': 'LIQUIPEDIA_UA isn’t set',
+    '金鑰格式不對，應該像 xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx': 'That isn’t a key; it should look like xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+    '這把金鑰已經設定成 Worker secret，目前停用中，按「恢復」就能再用': 'This key is already a Worker secret and is disabled; click “Restore” to use it again',
+    '這把金鑰已經在使用中': 'This key is already in use',
+    'OddsPapi 不接受這把金鑰': 'OddsPapi didn’t accept this key',
+    '連不上 OddsPapi，請稍後再試': 'Couldn’t reach OddsPapi — try again later',
+    '至少要留一把金鑰在使用中': 'At least one key has to stay in use',
+    '這把金鑰已經停用了': 'This key is already disabled',
+    '這把金鑰沒有停用': 'This key isn’t disabled',
+    '找不到這把金鑰': 'Key not found',
+    '隊伍代號格式錯誤': 'Invalid team slug',
+    '圖片必須是 PNG，且小於 300KB': 'The image must be a PNG under 300 KB',
+
+    // sync log notes (src/worker.js, sync's log), translated part by part
+    '金鑰 {n}': 'key {n}',
+    '{n} 場': 'matches: {n}',
+    '（比分不完整，稍後再查）': ' (score incomplete, checking again later)',
+    '更新 {n} 場': 'updated: {n}',
+    ' 地圖 {s1}:{s2} 回合 {r1}:{r2}': ' maps {s1}:{s2} rounds {r1}:{r2}',
+    '（{c}）': ' ({c})',
+    ' 更新 {n} 場地圖名稱': ', map names: {n}',
+    '、補 {n} 場結果': ', results: {n}',
+    '、更新種子順序': ', seeding updated',
+    '，{n} 分鐘後再試': ', retrying in {n} min',
   };
 
   function t(zh, vars) {
@@ -289,19 +391,18 @@
     return s;
   }
 
-  // Static text in the HTML: data-i18n (text), data-i18n-title, data-i18n-aria (aria-label) hold the Chinese text.
-  // pages marked data-fixed-lang (the admin page) stay in Chinese and only use the theme
-  const fixed = root.hasAttribute('data-fixed-lang');
+  // Static text in the HTML: data-i18n (text), data-i18n-title, data-i18n-aria (aria-label), data-i18n-ph
+  // (placeholder) hold the Chinese text.
   function applyStatic() {
-    if (fixed) return;
     root.lang = lang === 'en' ? 'en' : 'zh-Hant';
     for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
     for (const el of document.querySelectorAll('[data-i18n-title]')) el.title = t(el.dataset.i18nTitle);
     for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
+    for (const el of document.querySelectorAll('[data-i18n-ph]')) el.placeholder = t(el.dataset.i18nPh);
     const title = document.querySelector('title[data-i18n]');
     if (title) document.title = t(title.dataset.i18n);
   }
-  if (!fixed) root.lang = lang === 'en' ? 'en' : 'zh-Hant';
+  root.lang = lang === 'en' ? 'en' : 'zh-Hant';
 
   const listeners = [];
   window.I18N = {

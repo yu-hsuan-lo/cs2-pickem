@@ -2,11 +2,18 @@
 (() => {
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const fmt = (iso) => (iso ? new Date(iso).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '—');
-  const STATUS = { 0: '未開始', 1: '進行中', 2: '已結束', 3: '取消' };
+  const _t = I18N.t; // public/i18n.js: the text is written in Chinese, the English comes from its EN table
+  const fmt = (iso) => (iso ? new Date(iso).toLocaleString(I18N.locale, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '—');
+  const join = (a) => a.join(_t('、'));
+  const STATUS = { 0: '未開始', 1: '進行中', 2: '已結束', 3: '已取消' };
+  // the site's own entry (src/worker.js RESERVED_NAMES) is stored under its Chinese name and shown in the page's language
+  const SITE_ENTRY = '網站最佳預測';
+  const entryName = (n) => (n === SITE_ENTRY ? _t(SITE_ENTRY) : n);
   let pw = '';
   try { pw = sessionStorage.getItem('adminPw') || ''; } catch { /* storage unavailable */ }
   let state = null;
+  let meta = null; // /api/admin/meta
+  let keys = null; // /api/admin/keys, or { error }
 
   function toast(msg, isErr) {
     const t = $('#toast');
@@ -23,45 +30,68 @@
       body: body ? JSON.stringify(body) : undefined,
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    if (!r.ok) throw new Error(j.error ? `${_t(j.error)}${j.detail ? _t('（{d}）', { d: j.detail }) : ''}` : `HTTP ${r.status}`);
     return j;
+  }
+
+  // A button's label while its request runs (data-busy); its data-i18n keeps the label it goes back to.
+  async function busy(b, label, f) {
+    b.disabled = true;
+    b.dataset.busy = label;
+    b.textContent = _t(label);
+    try {
+      await f();
+    } finally {
+      b.disabled = false;
+      delete b.dataset.busy;
+      b.textContent = _t(b.dataset.i18n);
+    }
   }
 
   const stageOf = (iso) => state.stages.find((s) => Date.parse(iso) >= Date.parse(s.from) && Date.parse(iso) < Date.parse(s.to));
 
   async function load() {
-    const [s, meta] = await Promise.all([fetch('/api/state', { cache: 'no-store' }).then((r) => r.json()), call('/api/admin/meta')]);
+    const [s, m] = await Promise.all([fetch('/api/state', { cache: 'no-store' }).then((r) => r.json()), call('/api/admin/meta')]);
     state = s.state;
-    renderSync(meta);
+    meta = m;
+    renderSync();
     loadKeys();
     renderFixtures();
-    renderSeeds();
-    renderBracket();
+    renderSeeds(true);
+    renderBracket(false);
     renderLogos();
     renderEntries();
   }
 
-  function renderSync(meta) {
-    const q = meta.quota || {}; // per-key usage is in the OddsPapi 金鑰 card
+  // A log note in parts (src/worker.js, sync's log), translated one by one; older entries only have the Chinese note.
+  const note = (l) => (Array.isArray(l.parts) ? l.parts.map(([text, v]) => _t(text, v)).join('') : l.note || '');
+
+  function renderSync() {
+    const q = meta.quota || {}; // per-key usage is in the OddsPapi keys card
     const pace = meta.pace
-      ? `<br>更新速度 ×${meta.speed}：賽程每 ${meta.pace.fxGap} 分鐘，比賽中比分每 ${meta.pace.liveGap} 分鐘` : '';
-    $('#syncInfo').innerHTML = `API 額度：${q.used ?? '—'} / ${q.limit ?? '—'}　今天還可用：${meta.budgetLeftToday ?? '—'}${pace}<br>
-      上次排程：${fmt(meta.lastRun)}　賽程：${fmt(meta.lastFixtures)}　賠率：${fmt(meta.lastOdds)}`;
-    $('#log').textContent = (meta.log || []).map((l) => `${fmt(l.t)}  ${l.ep.padEnd(9)} ${String(l.st).padEnd(4)} ${l.note || ''}`).join('\n') || '還沒有紀錄';
+      ? `<br>${esc(_t('更新速度 ×{s}：賽程每 {f} 分鐘，比賽中比分每 {l} 分鐘', { s: meta.speed, f: meta.pace.fxGap, l: meta.pace.liveGap }))}` : '';
+    $('#syncInfo').innerHTML = `${esc(_t('API 額度：{u} / {l}　今天還可用：{b}', { u: q.used ?? '—', l: q.limit ?? '—', b: meta.budgetLeftToday ?? '—' }))}${pace}<br>
+      ${esc(_t('上次排程：{r}　賽程：{f}　賠率：{o}', { r: fmt(meta.lastRun), f: fmt(meta.lastFixtures), o: fmt(meta.lastOdds) }))}`;
+    $('#log').textContent = (meta.log || []).map((l) => `${fmt(l.t)}  ${l.ep.padEnd(9)} ${String(l.st).padEnd(4)} ${note(l)}`).join('\n') || _t('還沒有紀錄');
   }
 
   // OddsPapi keys: the admin-page ones are spent first, then the secrets (only their first and last 4 characters ever reach this page)
   async function loadKeys() {
     try {
-      const k = await call('/api/admin/keys');
-      const used = (x) => (x.limit != null ? ` · 已用 ${x.used}/${x.limit}，剩 ${x.limit - x.used}` : ' · 額度下次排程時查詢');
-      const src = (x) => (x.src === 'secret' ? 'Worker secret' : '管理頁新增');
-      const on = (x) => `<div class="fx"><span class="teams"><code>${esc(x.shown)}</code> <small class="muted">${src(x)}${used(x)}</small></span><button class="btn danger" data-keyoff="${esc(x.id)}" data-shown="${esc(x.shown)}">停用</button></div>`;
-      const off = (x) => `<div class="fx"><span class="teams"><code>${esc(x.shown)}</code> <small class="muted">${src(x)} · 已停用 · ${fmt(x.at)}</small></span><button class="btn" data-keyon="${esc(x.id)}">恢復</button></div>`;
-      $('#keys').innerHTML = k.keys.map(on).join('') + k.removed.map(off).join('');
+      keys = await call('/api/admin/keys');
     } catch (e) {
-      $('#keys').textContent = e.message;
+      keys = { error: e.message };
     }
+    renderKeys();
+  }
+  function renderKeys() {
+    if (!keys) return;
+    if (keys.error) { $('#keys').textContent = keys.error; return; }
+    const used = (x) => (x.limit != null ? _t(' · 已用 {u}/{l}，剩 {r}', { u: x.used, l: x.limit, r: x.limit - x.used }) : _t(' · 額度下次排程時查詢'));
+    const src = (x) => (x.src === 'secret' ? 'Worker secret' : _t('管理頁新增'));
+    const on = (x) => `<div class="fx"><span class="teams"><code>${esc(x.shown)}</code> <small class="muted">${esc(src(x) + used(x))}</small></span><button class="btn danger" data-keyoff="${esc(x.id)}" data-shown="${esc(x.shown)}">${esc(_t('停用'))}</button></div>`;
+    const off = (x) => `<div class="fx"><span class="teams"><code>${esc(x.shown)}</code> <small class="muted">${esc(`${src(x)} · ${_t('已停用')} · ${fmt(x.at)}`)}</small></span><button class="btn" data-keyon="${esc(x.id)}">${esc(_t('恢復'))}</button></div>`;
+    $('#keys').innerHTML = keys.keys.map(on).join('') + keys.removed.map(off).join('');
   }
   $('#keyForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -72,7 +102,7 @@
     try {
       const r = await call('/api/admin/keys', 'POST', { add: key });
       $('#keyInput').value = '';
-      toast(`已新增 ${r.shown}（本月已用 ${r.used}/${r.limit}）`);
+      toast(_t('已新增 {k}（本月已用 {u}/{l}）', { k: r.shown, u: r.used, l: r.limit }));
       await loadKeys();
     } catch (e) {
       toast(e.message, true);
@@ -89,32 +119,35 @@
       .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
     $('#fixtures').innerHTML = list.length ? list.map((f) => {
       const st = stageOf(f.start);
-      const src = f.winner ? ({ admin: '手動', lp: 'Liquipedia' }[f.wsrc] || 'API') : '';
+      const src = f.winner ? ({ admin: _t('手動'), lp: 'Liquipedia' }[f.wsrc] || 'API') : '';
       return `<div class="fx">
-        <span class="when">${esc(st ? st.name : '')}<br>${fmt(f.start)}</span>
-        <span class="teams">${esc(f.p1)} vs ${esc(f.p2)} <small class="muted">${STATUS[f.status] ?? ''}${f.score ? ` · ${esc(f.score)}` : ''}${src ? ` · ${src}` : ''}</small></span>
-        <button class="btn ${f.winner === 1 ? 'on' : ''}" data-res="${esc(f.id)}" data-w="1">${esc(f.p1)} 勝</button>
-        <button class="btn ${f.winner === 2 ? 'on' : ''}" data-res="${esc(f.id)}" data-w="2">${esc(f.p2)} 勝</button>
-        <button class="btn" data-res="${esc(f.id)}" data-w="0">清除</button>
+        <span class="when">${esc(st ? _t(st.name) : '')}<br>${fmt(f.start)}</span>
+        <span class="teams">${esc(f.p1)} vs ${esc(f.p2)} <small class="muted">${STATUS[f.status] != null ? esc(_t(STATUS[f.status])) : ''}${f.score ? ` · ${esc(f.score)}` : ''}${src ? ` · ${esc(src)}` : ''}</small></span>
+        <button class="btn ${f.winner === 1 ? 'on' : ''}" data-res="${esc(f.id)}" data-w="1">${esc(_t('{t} 勝', { t: f.p1 }))}</button>
+        <button class="btn ${f.winner === 2 ? 'on' : ''}" data-res="${esc(f.id)}" data-w="2">${esc(_t('{t} 勝', { t: f.p2 }))}</button>
+        <button class="btn" data-res="${esc(f.id)}" data-w="0">${esc(_t('清除'))}</button>
       </div>`;
-    }).join('') : '<p class="empty">沒有需要處理的比賽。</p>';
+    }).join('') : `<p class="empty">${esc(_t('沒有需要處理的比賽。'))}</p>`;
   }
 
-  function renderSeeds() {
+  // fill: put the saved order in the text box (false on a language switch, so an edit in progress stays)
+  function renderSeeds(fill) {
     const sel = $('#seedStage');
     const swiss = state.stages.filter((s) => s.type === 'swiss');
-    if (!sel.options.length) sel.innerHTML = swiss.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+    const keep = sel.value;
+    sel.innerHTML = swiss.map((s) => `<option value="${esc(s.id)}">${esc(_t(s.name))}</option>`).join('');
+    if (keep) sel.value = keep;
     const id = sel.value;
     const st = state.stages.find((s) => s.id === id);
     const cur = (state.overrides.seeds || {})[id];
     const lp = (state.lpSeeds || {})[id];
-    $('#seedText').value = cur ? cur.join('\n') : '';
-    $('#seedSource').textContent = cur ? '目前使用：上面手動填的順序。'
-      : lp ? `目前使用：Liquipedia 官方種子 ${lp.map((n, i) => `${i + 1}. ${n}`).join('、')}`
-        : '目前使用：依第 1 輪對戰和實力值推算（還沒讀到 Liquipedia 的官方種子）。';
+    if (fill) $('#seedText').value = cur ? cur.join('\n') : '';
+    $('#seedSource').textContent = cur ? _t('目前使用：上面手動填的順序。')
+      : lp ? _t('目前使用：Liquipedia 官方種子 {l}', { l: join(lp.map((n, i) => `${i + 1}. ${n}`)) })
+        : _t('目前使用：依第 1 輪對戰和實力值推算（還沒讀到 Liquipedia 的官方種子）。');
     const teams = new Set();
     state.fixtures.filter((f) => stageOf(f.start) === st).forEach((f) => { teams.add(f.p1); teams.add(f.p2); });
-    $('#seedTeams').textContent = teams.size ? `這個階段的隊伍：${[...teams].join('、')}` : '這個階段還沒有對戰資料。';
+    $('#seedTeams').textContent = teams.size ? _t('這個階段的隊伍：{l}', { l: join([...teams]) }) : _t('這個階段還沒有對戰資料。');
   }
 
   function qfCandidates() {
@@ -130,13 +163,15 @@
     return out.slice(0, 4);
   }
 
-  function renderBracket() {
+  // keep: start from what the four boxes show now (a language switch), not from the saved order
+  function renderBracket(keep) {
     const qf = qfCandidates();
-    if (qf.length < 4) { $('#bracket').innerHTML = '<p class="empty">八強對戰還沒公布。</p>'; return; }
-    const cur = state.overrides.bracket || qf.map((f) => f.id);
+    if (qf.length < 4) { $('#bracket').innerHTML = `<p class="empty">${esc(_t('八強對戰還沒公布。'))}</p>`; return; }
+    const shown = [...document.querySelectorAll('[data-b]')].map((s) => s.value);
+    const cur = keep && shown.length === 4 ? shown : state.overrides.bracket || qf.map((f) => f.id);
     const opts = (sel) => qf.map((f) => `<option value="${esc(f.id)}" ${f.id === sel ? 'selected' : ''}>${esc(f.p1)} vs ${esc(f.p2)}</option>`).join('');
     $('#bracket').innerHTML = [0, 1, 2, 3].map((i) =>
-      `<div class="row" style="margin-bottom:6px"><span class="muted" style="width:120px">${i < 2 ? '上半區' : '下半區'} 第 ${(i % 2) + 1} 場</span><select data-b="${i}">${opts(cur[i])}</select></div>`).join('');
+      `<div class="row" style="margin-bottom:6px"><span class="muted" style="min-width:120px">${esc(_t(i < 2 ? '上半區 第 {n} 場' : '下半區 第 {n} 場', { n: (i % 2) + 1 }))}</span><select data-b="${i}">${opts(cur[i])}</select></div>`).join('');
   }
 
   const logoKey = (name) => name.toLowerCase().replace(/\b(team|esports|e-sports|gaming|club)\b/g, '').replace(/[^a-z0-9]/g, '');
@@ -149,10 +184,10 @@
     const rows = [...names.entries()].sort((a, b) => a[1].localeCompare(b[1])).filter(([k]) => !only || !logos[k]).map(([k, n]) => {
       const img = logos[k] ? `<span class="badge logo"><img src="/logos/${k}.png?v=${esc(logos[k])}" alt=""></span>` : '<span class="badge ghost"></span>';
       return `<div class="logo-row">${img}<span class="lname">${esc(n)}<small>${esc(k)}</small></span>
-        <input type="file" accept="image/*" data-logo="${esc(k)}">
-        ${logos[k] ? `<button class="btn danger" data-logodel="${esc(k)}">刪除</button>` : ''}</div>`;
+        <label class="btn">${esc(_t('上傳'))}<input type="file" accept="image/*" data-logo="${esc(k)}" hidden></label>
+        ${logos[k] ? `<button class="btn danger" data-logodel="${esc(k)}">${esc(_t('刪除'))}</button>` : ''}</div>`;
     });
-    $('#logos').innerHTML = rows.join('') || '<p class="empty">全部隊伍都有 logo 了。</p>';
+    $('#logos').innerHTML = rows.join('') || `<p class="empty">${esc(_t('全部隊伍都有 logo 了。'))}</p>`;
   }
 
   // Draw any browser-readable image into a 128x128 transparent PNG (contain), return base64 without the data: prefix.
@@ -172,7 +207,7 @@
         URL.revokeObjectURL(url);
         resolve(c.toDataURL('image/png').split(',')[1]);
       };
-      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('讀不到這張圖片')); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(_t('讀不到這張圖片'))); };
       img.src = url;
     });
   }
@@ -180,8 +215,8 @@
   function renderEntries() {
     const names = Object.fromEntries(state.stages.map((s) => [s.id, s.name]));
     $('#entries').innerHTML = state.entries.length ? state.entries.map((e) =>
-      `<div class="fx"><span class="when">${esc(names[e.stage] || e.stage)}</span><span class="teams">${esc(e.name)} <small class="muted">最後修改 ${fmt(e.updatedAt)}</small></span>
-       <button class="btn danger" data-del="${esc(e.id)}" data-name="${esc(e.name)}">刪除</button></div>`).join('') : '<p class="empty">還沒有作業。</p>';
+      `<div class="fx"><span class="when">${esc(_t(names[e.stage] || e.stage))}</span><span class="teams">${esc(entryName(e.name))} <small class="muted">${esc(_t('最後修改 {t}', { t: fmt(e.updatedAt) }))}</small></span>
+       <button class="btn danger" data-del="${esc(e.id)}" data-name="${esc(entryName(e.name))}">${esc(_t('刪除'))}</button></div>`).join('') : `<p class="empty">${esc(_t('還沒有作業。'))}</p>`;
   }
 
   $('#loginForm').addEventListener('submit', async (ev) => {
@@ -210,91 +245,108 @@
     try {
       const png = await toPng128(inp.files[0]);
       await call('/api/admin/logo', 'POST', { key: inp.dataset.logo, png });
-      toast('已上傳');
-      await load();
-    } catch (e) {
-      toast(e.message, true);
-    }
-  });
-  $('#seedStage').addEventListener('change', renderSeeds);
-
-  $('#syncBtn').addEventListener('click', async () => {
-    const b = $('#syncBtn');
-    b.disabled = true;
-    b.textContent = '同步中…（最多約 30 秒）';
-    try {
-      await call('/api/admin/sync', 'POST', {});
-      toast('同步完成');
+      toast(_t('已上傳'));
       await load();
     } catch (e) {
       toast(e.message, true);
     } finally {
-      b.disabled = false;
-      b.textContent = '立即同步（會用 API 額度）';
+      inp.value = ''; // the same file again is a new change
     }
   });
+  $('#seedStage').addEventListener('change', () => renderSeeds(true));
+
+  $('#syncBtn').addEventListener('click', () => busy($('#syncBtn'), '同步中…（最多約 30 秒）', async () => {
+    try {
+      await call('/api/admin/sync', 'POST', {});
+      toast(_t('同步完成'));
+      await load();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  }));
 
   // Liquipedia now (map names, results of stuck matches), from the data centre next to this browser (the cron's
   // requests are sometimes throttled)
-  $('#lpBtn').addEventListener('click', async () => {
-    const b = $('#lpBtn');
-    b.disabled = true;
-    b.textContent = '更新中…';
+  $('#lpBtn').addEventListener('click', () => busy($('#lpBtn'), '更新中…', async () => {
     try {
       const { results } = await call('/api/admin/lp-sync', 'POST', {});
       toast(results.length
-        ? results.map((r) => `${r.stage}：${r.ok ? `地圖名稱 ${r.updated} 場、結果 ${r.resolved} 場` : `失敗（HTTP ${r.status}）`}${r.colo ? `，${r.colo}` : ''}`).join('；')
-        : '沒有需要從 Liquipedia 補的比賽');
+        ? results.map((r) => `${r.ok ? _t('{s}：地圖名稱 {u} 場、結果 {r} 場', { s: _t(r.stage), u: r.updated, r: r.resolved }) : _t('{s}：失敗（HTTP {st}）', { s: _t(r.stage), st: r.status })}${r.colo ? _t('，{c}', { c: r.colo }) : ''}`).join(_t('；'))
+        : _t('沒有需要從 Liquipedia 補的比賽'));
       await load();
     } catch (e) {
       toast(e.message, true);
-    } finally {
-      b.disabled = false;
-      b.textContent = '從 Liquipedia 更新';
     }
-  });
+  }));
 
   $('#seedSave').addEventListener('click', async () => {
     const list = $('#seedText').value.split('\n').map((s) => s.trim()).filter(Boolean);
-    try { await call('/api/admin/overrides', 'POST', { seeds: { [$('#seedStage').value]: list } }); toast('已儲存'); await load(); } catch (e) { toast(e.message, true); }
+    try { await call('/api/admin/overrides', 'POST', { seeds: { [$('#seedStage').value]: list } }); toast(_t('已儲存')); await load(); } catch (e) { toast(e.message, true); }
   });
   $('#seedClear').addEventListener('click', async () => {
-    try { await call('/api/admin/overrides', 'POST', { seeds: { [$('#seedStage').value]: [] } }); toast('已清除'); await load(); } catch (e) { toast(e.message, true); }
+    try { await call('/api/admin/overrides', 'POST', { seeds: { [$('#seedStage').value]: [] } }); toast(_t('已清除')); await load(); } catch (e) { toast(e.message, true); }
   });
   $('#bracketSave').addEventListener('click', async () => {
     const ids = [...document.querySelectorAll('[data-b]')].map((s) => s.value);
-    if (new Set(ids).size !== 4) { toast('四個位置要選不同的比賽', true); return; }
-    try { await call('/api/admin/overrides', 'POST', { bracket: ids }); toast('已儲存'); await load(); } catch (e) { toast(e.message, true); }
+    if (new Set(ids).size !== 4) { toast(_t('四個位置要選不同的比賽'), true); return; }
+    try { await call('/api/admin/overrides', 'POST', { bracket: ids }); toast(_t('已儲存')); await load(); } catch (e) { toast(e.message, true); }
   });
   $('#bracketClear').addEventListener('click', async () => {
-    try { await call('/api/admin/overrides', 'POST', { bracket: null }); toast('已清除'); await load(); } catch (e) { toast(e.message, true); }
+    try { await call('/api/admin/overrides', 'POST', { bracket: null }); toast(_t('已清除')); await load(); } catch (e) { toast(e.message, true); }
   });
 
   document.addEventListener('click', async (ev) => {
     const r = ev.target.closest('[data-res]');
     if (r) {
-      try { await call('/api/admin/result', 'POST', { id: r.dataset.res, winner: Number(r.dataset.w) || null }); toast('已更新'); await load(); } catch (e) { toast(e.message, true); }
+      try { await call('/api/admin/result', 'POST', { id: r.dataset.res, winner: Number(r.dataset.w) || null }); toast(_t('已更新')); await load(); } catch (e) { toast(e.message, true); }
       return;
     }
     const ko = ev.target.closest('[data-keyoff],[data-keyon]');
     if (ko) {
       const off = ko.dataset.keyoff;
-      if (off && !window.confirm(`停用金鑰 ${ko.dataset.shown}？之後可以在這裡恢復。`)) return;
-      try { await call('/api/admin/keys', 'POST', off ? { remove: off } : { restore: ko.dataset.keyon }); toast(off ? '已停用' : '已恢復'); await loadKeys(); } catch (e) { toast(e.message, true); }
+      if (off && !window.confirm(_t('停用金鑰 {k}？之後可以在這裡恢復。', { k: ko.dataset.shown }))) return;
+      try { await call('/api/admin/keys', 'POST', off ? { remove: off } : { restore: ko.dataset.keyon }); toast(_t(off ? '已停用' : '已恢復')); await loadKeys(); } catch (e) { toast(e.message, true); }
       return;
     }
     const ld = ev.target.closest('[data-logodel]');
     if (ld) {
-      if (!window.confirm('確定刪除這個 logo？')) return;
-      try { await call('/api/admin/logo', 'POST', { key: ld.dataset.logodel, png: null }); toast('已刪除'); await load(); } catch (e) { toast(e.message, true); }
+      if (!window.confirm(_t('確定刪除這個 logo？'))) return;
+      try { await call('/api/admin/logo', 'POST', { key: ld.dataset.logodel, png: null }); toast(_t('已刪除')); await load(); } catch (e) { toast(e.message, true); }
       return;
     }
     const d = ev.target.closest('[data-del]');
     if (d) {
-      if (!window.confirm(`確定刪除「${d.dataset.name}」的作業？`)) return;
-      try { await call(`/api/entries/${d.dataset.del}`, 'DELETE', {}); toast('已刪除'); await load(); } catch (e) { toast(e.message, true); }
+      if (!window.confirm(_t('確定刪除「{n}」的作業？', { n: d.dataset.name }))) return;
+      try { await call(`/api/entries/${d.dataset.del}`, 'DELETE', {}); toast(_t('已刪除')); await load(); } catch (e) { toast(e.message, true); }
     }
   });
+
+  // ---------- language (public/i18n.js); the fixed text in admin.html switches by its data-i18n ----------
+  function renderSwitch() {
+    const b = $('#langBtn');
+    const label = I18N.lang === 'en' ? _t('切換成中文') : _t('切換成英文');
+    b.textContent = I18N.lang === 'en' ? '中文' : 'EN';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+  }
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+  $('#langBtn').addEventListener('click', () => {
+    const f = () => I18N.setLang(I18N.lang === 'en' ? 'zh' : 'en');
+    if (document.startViewTransition && !calm.matches && !document.hidden) document.startViewTransition(f); else f();
+  });
+  I18N.onChange(() => {
+    renderSwitch();
+    for (const b of document.querySelectorAll('[data-busy]')) b.textContent = _t(b.dataset.busy);
+    if (!state) return;
+    renderSync();
+    renderKeys();
+    renderFixtures();
+    renderSeeds(false);
+    renderBracket(true);
+    renderLogos();
+    renderEntries();
+  });
+  renderSwitch();
 
   if (pw) enter();
 })();

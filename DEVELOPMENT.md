@@ -158,11 +158,14 @@ node scripts/backfill-history.mjs out.sql [fixtures.json]   # 從校正下載的
 - `public/i18n.js` 在 `<head>` 載入，負責語言和深淺色，`index.html` 和 `admin.html` 共用。
 - 程式裡的文字都寫中文，用 `_t('中文 {n}', { n })` 包起來；英文版從 `i18n.js` 的 `EN` 對照表查，查不到就顯示中文。改中文文字時，要一起改 `EN` 裡同一句的 key。
   - 英文是寫給 CS2 玩家看的在地化用語（遊戲內 Pick'Em 的 3-0 / Advance / 0-3、Major Coin 等），不是逐字翻譯。
-  - HTML 裡的固定文字用 `data-i18n`、`data-i18n-title`、`data-i18n-aria` 標記。
-  - 伺服器的錯誤訊息是中文，前端用同一張表翻譯（另附 `code` 欄位）。只有管理頁會遇到的錯誤訊息不用翻。
+  - HTML 裡的固定文字用 `data-i18n`、`data-i18n-title`、`data-i18n-aria`、`data-i18n-ph`（placeholder）標記。
+  - 伺服器的錯誤訊息是中文，前端用同一張表翻譯（另附 `code` 欄位），管理頁的也一樣。訊息裡會變的值（例如 OddsPapi 回的狀態碼）放在另一個欄位 `detail`，接在翻好的訊息後面，這樣訊息本身才查得到翻譯。
   - 地圖序號中英文都寫「Map 3」，CS 玩家習慣這樣講。
 - 預設：語言依瀏覽器（中文系統顯示中文，其他顯示英文），主題依系統深淺色。右上角的按鈕可以切換，選擇會存在 localStorage。
-- 管理頁（`data-fixed-lang`）固定中文，只跟著主題。
+- 管理頁右上角也有同樣的語言按鈕，和主頁共用同一個選擇；深淺色沒有按鈕，跟著主頁存的選擇或系統。
+  - 同步紀錄是 Worker 寫的。每一則除了存中文（`note`），也存成一段一段的 `parts`（`[有 {名稱} 的中文, 值]`），管理頁逐段翻譯（`sync` 的 `log`）。改版前存的紀錄只有中文，新紀錄進來後會被擠掉（最多留 80 則）。
+  - 隊伍 logo 的上傳用自己的「上傳」按鈕，因為瀏覽器內建的選檔按鈕和「未選擇任何檔案」是瀏覽器的語言。
+  - 刪除前的確認視窗（`window.confirm`），按鈕是瀏覽器的語言，主頁也一樣。
 - 淺色主題的顏色在 `style.css` 的 `:root[data-theme="light"]`。
 - 切換語言和深淺色時整頁淡入淡出（View Transitions，瀏覽器不支援就直接切換），頁面裡的其他動畫這時都不播。
 
@@ -230,7 +233,7 @@ node scripts/backfill-history.mjs out.sql [fixtures.json]   # 從校正下載的
 
 ## 管理頁
 
-[`/admin`](https://cs2.majorpickem.workers.dev/admin) 用 `ADMIN_PASSWORD` 登入，可以：
+[`/admin`](https://cs2.majorpickem.workers.dev/admin) 用 `ADMIN_PASSWORD` 登入，右上角可以切換中英文（見〈語言與主題〉）。可以：
 
 - **資料同步**：看額度、倍率、同步紀錄；「立即同步」（會用額度）；「從 Liquipedia 更新」。
 - **OddsPapi 金鑰**：看每把的用量，新增金鑰，停用或恢復任何一把（包括 Worker secret）。

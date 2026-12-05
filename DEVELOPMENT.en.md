@@ -131,7 +131,7 @@ Load the generated SQL into the live D1 with `npx wrangler d1 execute cs2-pickem
   - Keys added on the admin page are used first, and Worker secrets only once those are all used up (`pickKey` in `spend()`). Within a group, every request that costs quota goes to the key with the most left, so keys in the same group run down evenly. Each key keeps 2 requests in reserve (`KEY_MARGIN`).
   - The free `/historical-odds` follows the same order, picking a key that still has quota.
   - The admin page lists each key's usage.
-- Keys can also be added on the admin page under "OddsPapi 金鑰" (OddsPapi keys), without a deploy:
+- Keys can also be added on the admin page under "OddsPapi keys", without a deploy:
   - Before a key is added, the free `/account` is called to check that it works; it's stored in D1's `api_keys` table.
   - These are used before the secret keys (see above).
   - The admin page shows only the first and last 4 characters.
@@ -158,11 +158,14 @@ Load the generated SQL into the live D1 with `npx wrangler d1 execute cs2-pickem
 - `public/i18n.js` loads in `<head>` and handles language and dark/light; `index.html` and `admin.html` share it.
 - Text in the code is written in Chinese and wrapped as `_t('中文 {n}', { n })`. The English comes from the `EN` table in `i18n.js`, falling back to the Chinese when a string is missing. When you change a Chinese string, change its key in `EN` too.
   - The English is localized for CS2 players (the in-game Pick'Em's 3-0 / Advance / 0-3, Major Coin and so on), not translated word for word.
-  - Fixed text in HTML is marked with `data-i18n`, `data-i18n-title` and `data-i18n-aria`.
-  - Server error messages are in Chinese; the front end translates them with the same table (they also carry a `code` field). Errors that only the admin page can hit aren't translated.
+  - Fixed text in HTML is marked with `data-i18n`, `data-i18n-title`, `data-i18n-aria` and `data-i18n-ph` (placeholder).
+  - Server error messages are in Chinese; the front end translates them with the same table (they also carry a `code` field), the admin page's included. A value that varies (such as a status code from OddsPapi) goes in a separate `detail` field, shown after the translated message, so that the message itself can be looked up.
   - Map numbers read "Map 3" in both languages, as CS players say it.
 - Defaults: the language follows the browser (Chinese systems get Chinese, everything else English) and the theme follows the system. The buttons at the top right switch them, and the choice is saved in localStorage.
-- The admin page (`data-fixed-lang`) is always in Chinese and only follows the theme.
+- The admin page has the same language button at the top right, sharing the main page's choice; it has no theme button and follows the main page's saved choice or the system.
+  - The Worker writes the sync log. Besides the Chinese text (`note`), each entry is stored in `parts` (`[Chinese with {name} slots, values]`), which the admin page translates one by one (`log` in `sync`). Entries stored before this change only have the Chinese, and are pushed out as new ones come in (at most 80 are kept).
+  - Logo uploads use the page's own "Upload" button, because the browser's built-in file button and "no file chosen" are in the browser's language.
+  - The confirmation dialogs before a delete (`window.confirm`) have buttons in the browser's language, as on the main page.
 - The light theme's colors are in `:root[data-theme="light"]` in `style.css`.
 - Switching language or theme cross-fades the whole page (View Transitions; browsers without them just switch), and no other animation on the page plays then.
 
@@ -230,14 +233,14 @@ Load the generated SQL into the live D1 with `npx wrangler d1 execute cs2-pickem
 
 ## Admin page
 
-Log in to [`/admin`](https://cs2.majorpickem.workers.dev/admin) with `ADMIN_PASSWORD`. The page is only in Chinese. It can:
+Log in to [`/admin`](https://cs2.majorpickem.workers.dev/admin) with `ADMIN_PASSWORD`; the button at the top right switches between English and Chinese (see [Language and theme](#language-and-theme)). It can:
 
-- **資料同步** (data sync): see the quota, speed and sync log; "立即同步" (sync now; uses quota); "從 Liquipedia 更新" (update from Liquipedia).
-- **OddsPapi 金鑰** (OddsPapi keys): see each key's usage, add keys, disable or restore any key (Worker secrets included).
-- **比賽結果** (match results): enter or clear a winner by hand.
-- **種子順序** (seed order), **淘汰賽對陣順序** (playoff bracket order): manual overrides (optional).
-- **隊伍 Logo** (team logos): upload or delete.
-- **作業管理** (entries): delete entries.
+- **Data sync**: see the quota, speed and sync log; "Sync now" (uses quota); "Update from Liquipedia".
+- **OddsPapi keys**: see each key's usage, add keys, disable or restore any key (Worker secrets included).
+- **Match results**: enter or clear a winner by hand.
+- **Seed order**, **Playoff bracket order**: manual overrides (optional).
+- **Team logos**: upload or delete.
+- **Entries**: delete entries.
 
 ## Setting up the next Major
 
@@ -275,9 +278,9 @@ Also update the event name and the screenshots (`docs/`) in the README.
 - The cron runs in whichever Cloudflare data center it lands in, and the shared outbound IPs of some data centers occasionally get a 429 from Liquipedia.
   - After a failure it retries in 5 minutes (usually from another data center); repeated failures double the wait, up to 40 minutes (`lpRetry`).
   - Each stage's last fetch time and consecutive failures are stored in kv `lp`.
-- "從 Liquipedia 更新" on the admin page fetches every stage that needs it right away (missing map names, a live match, a stuck result or missing seeding).
+- "Update from Liquipedia" on the admin page fetches every stage that needs it right away (missing map names, a live match, a stuck result or missing seeding).
   - The request goes out from the data center nearest the admin, as a fallback when the cron keeps getting blocked.
-  - In the log, the data center that sent the request is in brackets, e.g. "Stage 2（ORD）".
+  - In the log, the data center that sent the request is in brackets, e.g. "Stage 2 (ORD)".
 - The official Swiss seed order is read from the same page:
   - Each team's `tiebreaker` in `{{SwissStandings}}` is its seed rank counted from the bottom (16 = seed 1).
   - It's only used when it matches every round-1 pairing (seed k vs seed k+8) (`lpSeeds`). It's stored in kv `lp_seeds` and put into the state as `lpSeeds`.
@@ -363,7 +366,7 @@ Also update the event name and the screenshots (`docs/`) in the README.
 - The site uses the `logos` table in D1, at `/logos/<slug>.png?v=<version>`. The URL changes with the logo version, so browsers can cache it forever.
 - `team_logo/<slug>.png` in the repo is a full backup of D1, identical in content. Both are 128×128 PNGs named by team slug.
 - The slug: the team name in lower case, without team, esports, e-sports, gaming or club, then without symbols. For example, `Team Vitality` → `vitality`.
-- To add or replace a logo, upload it on the admin page under "隊伍 Logo" (team logos); any image is resized to a 128×128 PNG (300 KB max). Then export it so the backup stays in sync:
+- To add or replace a logo, upload it on the admin page under "Team logos"; any image is resized to a 128×128 PNG (300 KB max). Then export it so the backup stays in sync:
 
   ```bash
   node scripts/logos.mjs export          # D1 → team_logo/ (D1 wins: logos deleted from D1 are deleted from the folder too)

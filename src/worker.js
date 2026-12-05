@@ -114,7 +114,8 @@ function json(data, status = 200) {
   });
 }
 // `code` lets the page show the message in its own language (public/i18n.js, err.*); `error` is the Chinese text.
-const fail = (status, error, code) => json(code ? { error, code } : { error }, status);
+// detail: a value the message leaves out (e.g. an upstream status), shown after it, so the message itself can be translated
+const fail = (status, error, code, detail) => json({ error, ...(code ? { code } : {}), ...(detail ? { detail } : {}) }, status);
 
 // ---------- abuse limits (src/guard.js) ----------
 const LIMITS = {
@@ -540,8 +541,12 @@ async function sync(env, { force = false } = {}) {
   const now = Date.now();
   const meta = (await kvGet(env, 'meta', {})) || {};
   meta.log = Array.isArray(meta.log) ? meta.log : [];
-  const log = (ep, st, note = '') => {
-    meta.log.unshift({ t: iso(Date.now()), ep, st, note });
+  // A note is made of parts, each a string or [Chinese text with {name} slots, values]. It is stored filled in Chinese
+  // (note) and as the parts, which the admin page translates one by one (public/i18n.js); false parts are left out.
+  const log = (ep, st, ...parts) => {
+    const p = parts.filter(Boolean).map((x) => (typeof x === 'string' ? [x] : x));
+    const note = p.map(([text, v]) => (v ? text.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m)) : text)).join('');
+    meta.log.unshift({ t: iso(Date.now()), ep, st, note, parts: p });
     if (meta.log.length > 80) meta.log.length = 80;
   };
   let changed = false;
@@ -566,7 +571,7 @@ async function sync(env, { force = false } = {}) {
       const subs = acct.status === 200 && acct.json ? acct.json.subscriptions || [] : [];
       const s = subs.find((x) => x.is_active) || subs[0];
       if (s) q = { ...q, used: s.request_count, limit: s.request_limit, at: iso(now) };
-      else log('account', acct.status, `金鑰 ${i + 1}`);
+      else log('account', acct.status, ['金鑰 {n}', { n: i + 1 }]);
     }
     if (q) {
       if (newDay || q.dayStartUsed == null || q.used < q.dayStartUsed) q.dayStartUsed = q.used;
@@ -633,7 +638,7 @@ async function sync(env, { force = false } = {}) {
   const fxKey = wantFx && spend();
   if (fxKey) {
     const r = await api(fxKey, '/fixtures', { tournamentId: TOURNAMENT_ID });
-    log('fixtures', r.status, Array.isArray(r.json) ? `${r.json.length} 場` : '');
+    log('fixtures', r.status, Array.isArray(r.json) && ['{n} 場', { n: r.json.length }]);
     if (r.status === 200 && Array.isArray(r.json)) {
       meta.lastFixtures = iso(now);
       const stmts = [];
@@ -691,7 +696,7 @@ async function sync(env, { force = false } = {}) {
     } else {
       await env.DB.prepare('UPDATE fixtures SET score_tries = COALESCE(score_tries, 0) + 1, score_tried_at = ? WHERE id = ?').bind(iso(now), f.id).run();
     }
-    log('scores', r.status, `${f.p1} vs ${f.p2}${sc ? ` ${sc.s1}:${sc.s2}` : ''}${partial ? '（比分不完整，稍後再查）' : ''}`);
+    log('scores', r.status, `${f.p1} vs ${f.p2}${sc ? ` ${sc.s1}:${sc.s2}` : ''}`, partial && '（比分不完整，稍後再查）');
   }
 
   // 4) pre-match odds for upcoming fixtures (one request covers the whole tournament)
@@ -722,7 +727,7 @@ async function sync(env, { force = false } = {}) {
       n++;
     }
     if (stmts.length) { await env.DB.batch(stmts); changed = true; }
-    log('odds', r.status, `更新 ${n} 場`);
+    log('odds', r.status, ['更新 {n} 場', { n }]);
   }
 
   // 4b) live map and round scores of matches in progress; the simulation turns them into in-play win chances
@@ -750,7 +755,7 @@ async function sync(env, { force = false } = {}) {
       await env.DB.prepare('INSERT OR IGNORE INTO live_hist (fixture_id, at, s1, s2, r1, r2) VALUES (?, ?, ?, ?, ?, ?)')
         .bind(f.id, lv.at || iso(now), lv.s1, lv.s2, lv.r1, lv.r2).run();
     }
-    log('live', r.status, `${f.p1} vs ${f.p2}${lv ? ` 地圖 ${lv.s1}:${lv.s2} 回合 ${lv.r1}:${lv.r2}` : ''}`);
+    log('live', r.status, `${f.p1} vs ${f.p2}`, lv && [' 地圖 {s1}:{s2} 回合 {r1}:{r2}', { s1: lv.s1, s2: lv.s2, r1: lv.r1, r2: lv.r2 }]);
   }
   if (liveDirty) await kvSet(env, 'live', liveMap);
 
@@ -786,7 +791,9 @@ async function sync(env, { force = false } = {}) {
     if (r) {
       if (r.updated || r.resolved || r.seeded) changed = true;
       const wait = r.fails ? Math.round(lpRetry(r.fails) / MIN) : 0;
-      log('liquipedia', r.status, `${r.stage.name}${r.colo ? `（${r.colo}）` : ''}${r.ok ? ` 更新 ${r.updated} 場地圖名稱${r.resolved ? `、補 ${r.resolved} 場結果` : ''}${r.seeded ? '、更新種子順序' : ''}` : `，${wait} 分鐘後再試`}`);
+      log('liquipedia', r.status, r.stage.name, r.colo && ['（{c}）', { c: r.colo }],
+        r.ok ? [' 更新 {n} 場地圖名稱', { n: r.updated }] : ['，{n} 分鐘後再試', { n: wait }],
+        r.ok && r.resolved && ['、補 {n} 場結果', { n: r.resolved }], r.ok && r.seeded && '、更新種子順序');
     }
   }
 
@@ -864,7 +871,7 @@ async function adminRoute(req, env, path) {
       const acct = await api(k, '/account', {});
       const subs = acct.status === 200 && acct.json ? acct.json.subscriptions || [] : [];
       const sub = subs.find((x) => x.is_active) || subs[0];
-      if (!sub) return fail(400, `OddsPapi 不接受這把金鑰（HTTP ${acct.status || '連線失敗'}）`);
+      if (!sub) return acct.status ? fail(400, 'OddsPapi 不接受這把金鑰', null, `HTTP ${acct.status}`) : fail(400, '連不上 OddsPapi，請稍後再試');
       await env.DB.prepare('INSERT INTO api_keys (k, added_at) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET removed_at = NULL')
         .bind(k, iso(Date.now())).run();
       return json({ ok: true, shown: keyShown(k), used: sub.request_count, limit: sub.request_limit });

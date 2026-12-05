@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-Hant" data-fixed-lang>
+<html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>作業網站管理</title>
+<title data-i18n="作業網站管理">作業網站管理</title>
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#17110e">
 <link rel="icon" type="image/png" href="favicon-64.png">
@@ -15,56 +15,57 @@
   <div class="wrap top-row">
     <div class="brand">
       <img class="logo" src="coin-128.webp" alt="" width="40" height="40">
-      <div><h1>管理</h1><p class="sub"><a href="./">← 回到排行榜</a></p></div>
+      <div><h1 data-i18n="管理">管理</h1><p class="sub"><a href="./" data-i18n="← 回到排行榜">← 回到排行榜</a></p></div>
     </div>
+    <button class="icon-btn txt" id="langBtn" type="button">EN</button>
   </div>
 </header>
 <main class="wrap admin-grid" id="main">
   <section class="card" id="loginCard">
-    <h2>登入</h2>
+    <h2 data-i18n="登入">登入</h2>
     <form class="row" id="loginForm" style="margin-top:10px">
-      <input id="pw" type="password" placeholder="管理員密碼" autocomplete="current-password">
-      <button class="btn primary">登入</button>
+      <input id="pw" type="password" placeholder="管理員密碼" data-i18n-ph="管理員密碼" autocomplete="current-password">
+      <button class="btn primary" data-i18n="登入">登入</button>
     </form>
   </section>
   <div id="panel" hidden>
     <section class="card">
-      <div class="card-head"><h2>資料同步</h2><div class="card-actions"><button class="btn" id="lpBtn">從 Liquipedia 更新</button><button class="btn" id="syncBtn">立即同步（會用 API 額度）</button></div></div>
+      <div class="card-head"><h2 data-i18n="資料同步">資料同步</h2><div class="card-actions"><button class="btn" id="lpBtn" data-i18n="從 Liquipedia 更新">從 Liquipedia 更新</button><button class="btn" id="syncBtn" data-i18n="立即同步（會用 API 額度）">立即同步（會用 API 額度）</button></div></div>
       <div id="syncInfo" class="muted"></div>
       <div class="log" id="log" style="margin-top:10px"></div>
     </section>
     <section class="card">
-      <div class="card-head"><h2>OddsPapi 金鑰</h2></div>
-      <p class="muted" style="margin-top:0">先用管理頁新增的金鑰，都用完才用 Worker secret；同一組裡每次請求都用剩餘額度最多的那把。所有金鑰的額度加總後分配到每天。新增前會先向 OddsPapi 確認金鑰有效（查詢不花額度）。停用的金鑰隨時可以恢復。</p>
+      <div class="card-head"><h2 data-i18n="OddsPapi 金鑰">OddsPapi 金鑰</h2></div>
+      <p class="muted" style="margin-top:0" data-i18n="先用管理頁新增的金鑰，都用完才用 Worker secret；同一組裡每次請求都用剩餘額度最多的那把。所有金鑰的額度加總後分配到每天。新增前會先向 OddsPapi 確認金鑰有效（查詢不花額度）。停用的金鑰隨時可以恢復。">先用管理頁新增的金鑰，都用完才用 Worker secret；同一組裡每次請求都用剩餘額度最多的那把。所有金鑰的額度加總後分配到每天。新增前會先向 OddsPapi 確認金鑰有效（查詢不花額度）。停用的金鑰隨時可以恢復。</p>
       <div id="keys"></div>
-      <form class="row" id="keyForm" style="margin-top:10px"><input id="keyInput" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off" spellcheck="false" style="flex:1;min-width:0"><button class="btn primary">新增金鑰</button></form>
+      <form class="row" id="keyForm" style="margin-top:10px"><input id="keyInput" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off" spellcheck="false" style="flex:1;min-width:0"><button class="btn primary" data-i18n="新增金鑰">新增金鑰</button></form>
     </section>
     <section class="card">
-      <div class="card-head"><h2>比賽結果</h2><label class="muted"><input type="checkbox" id="onlyOpen" checked> 只顯示沒有勝方的已開賽比賽</label></div>
-      <p class="muted" style="margin-top:0">API 沒給比分的比賽，開賽 3 小時後會自動從 Liquipedia 補結果；補不到再在這裡手動指定勝方。手動結果不會被 API 蓋掉；按「清除」會交回自動判斷。</p>
+      <div class="card-head"><h2 data-i18n="比賽結果">比賽結果</h2><label class="muted"><input type="checkbox" id="onlyOpen" checked> <span data-i18n="只顯示沒有勝方的已開賽比賽">只顯示沒有勝方的已開賽比賽</span></label></div>
+      <p class="muted" style="margin-top:0" data-i18n="API 沒給比分的比賽，開賽 3 小時後會自動從 Liquipedia 補結果；補不到再在這裡手動指定勝方。手動結果不會被 API 蓋掉；按「清除」會交回自動判斷。">API 沒給比分的比賽，開賽 3 小時後會自動從 Liquipedia 補結果；補不到再在這裡手動指定勝方。手動結果不會被 API 蓋掉；按「清除」會交回自動判斷。</p>
       <div id="fixtures"></div>
     </section>
     <section class="card">
-      <div class="card-head"><h2>種子順序（選填）</h2></div>
-      <p class="muted" style="margin-top:0">只影響未來輪次配對時的同分排序。不填就用 Liquipedia 的官方種子，讀不到時依第 1 輪對戰和實力值推算。要改才填：一行一隊，從 1 號種子開始。</p>
+      <div class="card-head"><h2 data-i18n="種子順序（選填）">種子順序（選填）</h2></div>
+      <p class="muted" style="margin-top:0" data-i18n="只影響未來輪次配對時的同分排序。不填就用 Liquipedia 的官方種子，讀不到時依第 1 輪對戰和實力值推算。要改才填：一行一隊，從 1 號種子開始。">只影響未來輪次配對時的同分排序。不填就用 Liquipedia 的官方種子，讀不到時依第 1 輪對戰和實力值推算。要改才填：一行一隊，從 1 號種子開始。</p>
       <p class="muted" id="seedSource"></p>
-      <div class="row"><select id="seedStage"></select><button class="btn" id="seedSave">儲存</button><button class="btn" id="seedClear">清除覆寫</button></div>
-      <textarea id="seedText" style="margin-top:8px" placeholder="1 號種子隊名&#10;2 號種子隊名&#10;…"></textarea>
+      <div class="row"><select id="seedStage"></select><button class="btn" id="seedSave" data-i18n="儲存">儲存</button><button class="btn" id="seedClear" data-i18n="清除覆寫">清除覆寫</button></div>
+      <textarea id="seedText" style="margin-top:8px" placeholder="1 號種子隊名&#10;2 號種子隊名&#10;…" data-i18n-ph="1 號種子隊名&#10;2 號種子隊名&#10;…"></textarea>
       <p class="muted" id="seedTeams"></p>
     </section>
     <section class="card">
-      <div class="card-head"><h2>淘汰賽對陣順序（選填）</h2></div>
-      <p class="muted" style="margin-top:0">預設依八強賽時間排序：第 1、2 場勝方打一場四強，第 3、4 場勝方打另一場。四強對戰公布後會自動修正。</p>
+      <div class="card-head"><h2 data-i18n="淘汰賽對陣順序（選填）">淘汰賽對陣順序（選填）</h2></div>
+      <p class="muted" style="margin-top:0" data-i18n="預設依八強賽時間排序：第 1、2 場勝方打一場四強，第 3、4 場勝方打另一場。四強對戰公布後會自動修正。">預設依八強賽時間排序：第 1、2 場勝方打一場四強，第 3、4 場勝方打另一場。四強對戰公布後會自動修正。</p>
       <div id="bracket"></div>
-      <div class="row" style="margin-top:8px"><button class="btn" id="bracketSave">儲存</button><button class="btn" id="bracketClear">清除覆寫</button></div>
+      <div class="row" style="margin-top:8px"><button class="btn" id="bracketSave" data-i18n="儲存">儲存</button><button class="btn" id="bracketClear" data-i18n="清除覆寫">清除覆寫</button></div>
     </section>
     <section class="card">
-      <div class="card-head"><h2>隊伍 Logo</h2><label class="muted"><input type="checkbox" id="onlyMissing"> 只顯示還沒有 logo 的隊伍</label></div>
-      <p class="muted" style="margin-top:0">上傳 PNG／JPG／SVG／WebP 都可以，會自動縮成 128×128 透明 PNG。沒有 logo 的隊伍會顯示隊名縮寫。</p>
+      <div class="card-head"><h2 data-i18n="隊伍 Logo">隊伍 Logo</h2><label class="muted"><input type="checkbox" id="onlyMissing"> <span data-i18n="只顯示還沒有 logo 的隊伍">只顯示還沒有 logo 的隊伍</span></label></div>
+      <p class="muted" style="margin-top:0" data-i18n="上傳 PNG／JPG／SVG／WebP 都可以，會自動縮成 128×128 透明 PNG。沒有 logo 的隊伍會顯示隊名縮寫。">上傳 PNG／JPG／SVG／WebP 都可以，會自動縮成 128×128 透明 PNG。沒有 logo 的隊伍會顯示隊名縮寫。</p>
       <div id="logos"></div>
     </section>
     <section class="card">
-      <div class="card-head"><h2>作業管理</h2></div>
+      <div class="card-head"><h2 data-i18n="作業管理">作業管理</h2></div>
       <div id="entries"></div>
     </section>
   </div>
