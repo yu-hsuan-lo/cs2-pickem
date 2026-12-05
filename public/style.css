@@ -407,6 +407,8 @@ body.touch-dragging { overscroll-behavior: none; }
 .mt.proj .badge { filter: saturate(0.7); }
 .mt.proj .pl, .pcard .pl { color: var(--accent); font-weight: 800; font-size: 11px; }
 .pcard.proj { opacity: 0.65; border-style: dashed; cursor: help; }
+.mt.proj.sure { opacity: 0.85; }
+.mt.proj.sure .badge { filter: none; }
 .proj-champ { opacity: 0.45; display: flex; justify-content: center; }
 /* ---------- Major coin tier ---------- */
 .t-bronze { --c1: #f4c094; --c2: #8d4f24; --tc: #e39a62; }

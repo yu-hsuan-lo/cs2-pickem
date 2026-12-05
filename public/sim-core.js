@@ -388,86 +388,107 @@
     return o;
   }
 
+  // The stage played round by round by the rules, for simulateSwiss and swissProjSure: reset() clears the records,
+  // pair(r) gives round r as (a, b, winner) triples, play(a, b, win) records a result.
+  function swissRounds(S) {
+    const T = S.teams.length;
+    const known = [];
+    for (const m of S.matches) (known[m.round] = known[m.round] || []).push(m);
+    const w = new Int8Array(T), l = new Int8Array(T), inPair = new Uint8Array(T);
+    const met = new Uint8Array(T * T);
+    const opp = Array.from({ length: T }, () => []);
+    const bh = new Float64Array(T);
+    const pools = new Map();
+    const reset = () => {
+      w.fill(0); l.fill(0); met.fill(0);
+      for (let t = 0; t < T; t++) opp[t].length = 0;
+    };
+    // A drawn match comes with its winner (-1 while open), a pairing the rules make with -2; null once every team is done.
+    const pair = (r) => {
+      inPair.fill(0);
+      const pairs = [];
+      const kr = known[r];
+      if (kr) {
+        for (const m of kr) {
+          if (w[m.a] >= 3 || l[m.a] >= 3 || w[m.b] >= 3 || l[m.b] >= 3 || inPair[m.a] || inPair[m.b]) continue;
+          inPair[m.a] = 1; inPair[m.b] = 1;
+          pairs.push(m.a, m.b, m.winner);
+        }
+      }
+      pools.clear();
+      let active = 0;
+      for (let t = 0; t < T; t++) {
+        if (w[t] >= 3 || l[t] >= 3) continue;
+        active++;
+        if (inPair[t]) continue;
+        const k = w[t] * 8 + l[t];
+        let arr = pools.get(k);
+        if (!arr) { arr = []; pools.set(k, arr); }
+        arr.push(t);
+      }
+      if (!active) return null;
+      const leftovers = [];
+      for (const arr of pools.values()) {
+        if (r > 1) {
+          for (const t of arr) { let x = 0; for (const o of opp[t]) x += w[o] - l[o]; bh[t] = x; }
+          arr.sort((x, y) => bh[y] - bh[x] || S.seed[x] - S.seed[y]);
+        } else {
+          arr.sort((x, y) => S.seed[x] - S.seed[y]);
+        }
+        if (arr.length % 2) leftovers.push(arr.pop());
+        for (const [x, y] of pairPool(arr, met, T, r === 1)) pairs.push(x, y, -2);
+      }
+      if (leftovers.length > 1) {
+        leftovers.sort((x, y) => (w[y] - l[y]) - (w[x] - l[x]) || S.seed[x] - S.seed[y]);
+        if (leftovers.length % 2) leftovers.pop();
+        for (const [x, y] of pairPool(leftovers, met, T, false)) pairs.push(x, y, -2);
+      }
+      return pairs;
+    };
+    const play = (a, b, win) => {
+      const lose = win === a ? b : a;
+      w[win]++; l[lose]++;
+      met[a * T + b] = 1; met[b * T + a] = 1;
+      opp[a].push(b); opp[b].push(a);
+    };
+    // a future matchup with its W-L pool, as swissProjections reads it; called before the round is played
+    const key = (a, b) => {
+      const lo = a < b ? a : b, hi = a < b ? b : a;
+      return ((w[a] * 4 + l[a]) * T + lo) * T + hi;
+    };
+    return { w, l, maxRound: Math.max(5, known.length - 1), reset, pair, play, key };
+  }
+
   // Outcome codes per team: 0 = 3-0, 1 = 3-1, 2 = 3-2, 3 = 2-3, 4 = 1-3, 5 = 0-3, 6 = unfinished
   function simulateSwiss(S, R, N, seed) {
     const T = S.teams.length;
     const rnd = rng(seed);
     const rt = S.teams.map((t) => (R[t] != null ? R[t] : 0));
-    const known = [];
-    for (const m of S.matches) (known[m.round] = known[m.round] || []).push(m);
     const byPair = new Map(S.matches.map((m) => [pk(m.a, m.b), m]));
     const out = new Uint8Array(N * T);
-    const w = new Int8Array(T), l = new Int8Array(T), inPair = new Uint8Array(T);
     const pc = new Map(); // future-matchup counts, see swissProjections
-    const met = new Uint8Array(T * T);
-    const opp = Array.from({ length: T }, () => []);
-    const bh = new Float64Array(T);
-    const maxRound = Math.max(5, known.length - 1);
+    const sw = swissRounds(S);
+    const { w, l } = sw;
     const pWin = (a, b, bo) => {
       const m = byPair.get(pk(a, b));
       if (m && m.pA != null) return m.a === a ? m.pA : 1 - m.pA;
       return seriesP(sig(rt[a] - rt[b]), bo);
     };
-    const pools = new Map();
     for (let s = 0; s < N; s++) {
-      w.fill(0); l.fill(0); met.fill(0);
-      for (let t = 0; t < T; t++) opp[t].length = 0;
-      for (let r = 1; r <= maxRound; r++) {
-        inPair.fill(0);
-        const pairs = [];
-        const kr = known[r];
-        if (kr) {
-          for (const m of kr) {
-            if (w[m.a] >= 3 || l[m.a] >= 3 || w[m.b] >= 3 || l[m.b] >= 3 || inPair[m.a] || inPair[m.b]) continue;
-            inPair[m.a] = 1; inPair[m.b] = 1;
-            pairs.push(m.a, m.b, m.winner);
-          }
-        }
-        pools.clear();
-        let active = 0;
-        for (let t = 0; t < T; t++) {
-          if (w[t] >= 3 || l[t] >= 3) continue;
-          active++;
-          if (inPair[t]) continue;
-          const k = w[t] * 8 + l[t];
-          let arr = pools.get(k);
-          if (!arr) { arr = []; pools.set(k, arr); }
-          arr.push(t);
-        }
-        if (!active) break;
-        const leftovers = [];
-        for (const arr of pools.values()) {
-          if (r > 1) {
-            for (const t of arr) { let x = 0; for (const o of opp[t]) x += w[o] - l[o]; bh[t] = x; }
-            arr.sort((x, y) => bh[y] - bh[x] || S.seed[x] - S.seed[y]);
-          } else {
-            arr.sort((x, y) => S.seed[x] - S.seed[y]);
-          }
-          if (arr.length % 2) leftovers.push(arr.pop());
-          for (const [x, y] of pairPool(arr, met, T, r === 1)) pairs.push(x, y, -2); // -2 = pairing generated by the simulation
-        }
-        if (leftovers.length > 1) {
-          leftovers.sort((x, y) => (w[y] - l[y]) - (w[x] - l[x]) || S.seed[x] - S.seed[y]);
-          if (leftovers.length % 2) leftovers.pop();
-          for (const [x, y] of pairPool(leftovers, met, T, false)) pairs.push(x, y, -2);
-        }
+      sw.reset();
+      for (let r = 1; r <= sw.maxRound; r++) {
+        const pairs = sw.pair(r);
+        if (!pairs) break;
         for (let i = 0; i < pairs.length; i += 3) {
           const a = pairs[i], b = pairs[i + 1], kw = pairs[i + 2];
-          if (kw === -2) { // count how often each future matchup appears, per W-L pool
-            const lo = a < b ? a : b, hi = a < b ? b : a;
-            const key = ((w[a] * 4 + l[a]) * T + lo) * T + hi;
-            pc.set(key, (pc.get(key) || 0) + 1);
-          }
+          if (kw === -2) { const key = sw.key(a, b); pc.set(key, (pc.get(key) || 0) + 1); }
           let win;
           if (kw >= 0) win = kw;
           else {
             const bo = S.cfg.allBo3 || w[a] === 2 || l[a] === 2 || w[b] === 2 || l[b] === 2 ? 3 : 1;
             win = rnd() < pWin(a, b, bo) ? a : b;
           }
-          const lose = win === a ? b : a;
-          w[win]++; l[lose]++;
-          met[a * T + b] = 1; met[b * T + a] = 1;
-          opp[a].push(b); opp[b].push(a);
+          sw.play(a, b, win);
         }
       }
       const base = s * T;
@@ -476,8 +497,45 @@
     return { out, pc };
   }
 
-  // Most likely future matchups per W-L pool: { "2:2": [{a, b, p}, ...] } sorted by probability.
-  function swissProjections(X, pc, N) {
+  // Future matchups the results so far already settle, as keys of pc. The stage is replayed once for every way its
+  // first PROJ_BITS undecided matches can go (drawn or still to be paired, in the order they come up); a replay stops
+  // at the next undecided match, so the matchups paired before it are the ones it covers. A matchup is sure when every
+  // replay gives it; one beyond what every replay reaches is never sure. A matchup in every simulated run but not sure
+  // is one whose other outcomes are too rare to come up.
+  const SWISS_TEAMS = 16;
+  const PROJ_BITS = 12;
+  function swissProjSure(S) {
+    const sure = new Set();
+    // fewer teams: some round-1 matches are not listed yet, and the teams in them would change every pairing
+    if (S.done || S.teams.length < SWISS_TEAMS) return sure;
+    const sw = swissRounds(S);
+    const seen = new Map();
+    const n = 1 << PROJ_BITS;
+    for (let mask = 0; mask < n; mask++) {
+      sw.reset();
+      let used = 0;
+      for (let r = 1; r <= sw.maxRound && used >= 0; r++) {
+        const pairs = sw.pair(r);
+        if (!pairs) break;
+        // the keys first: they read the records from before the round
+        for (let i = 0; i < pairs.length; i += 3) {
+          if (pairs[i + 2] === -2) { const key = sw.key(pairs[i], pairs[i + 1]); seen.set(key, (seen.get(key) || 0) + 1); }
+        }
+        for (let i = 0; i < pairs.length; i += 3) {
+          const a = pairs[i], b = pairs[i + 1], kw = pairs[i + 2];
+          if (kw >= 0) { sw.play(a, b, kw); continue; }
+          if (used === PROJ_BITS) { used = -1; break; }
+          sw.play(a, b, (mask >> used++) & 1 ? a : b);
+        }
+      }
+    }
+    for (const [key, c] of seen) if (c === n) sure.add(key);
+    return sure;
+  }
+
+  // Most likely future matchups per W-L pool: { "2:2": [{a, b, p, sure}, ...] } sorted by probability. sure: the
+  // drawn matches already settle it (swissProjSure).
+  function swissProjections(X, pc, N, sure) {
     const T = X.teams.length;
     const by = {};
     for (const [key, c] of pc) {
@@ -486,7 +544,7 @@
       const lo = rest % T;
       const wl = (rest - lo) / T;
       const k = `${Math.floor(wl / 4)}:${wl % 4}`;
-      (by[k] = by[k] || []).push({ a: X.teams[lo], b: X.teams[hi], p: c / N });
+      (by[k] = by[k] || []).push({ a: X.teams[lo], b: X.teams[hi], p: c / N, sure: sure.has(key) });
     }
     for (const k of Object.keys(by)) by[k] = by[k].sort((x, y) => y.p - x.p).slice(0, 12);
     return by;
@@ -960,7 +1018,7 @@
         cache[st.id] = C;
         stages[st.id] = {
           type: 'swiss', ready: true, done: X.done, firstStart: X.firstStart,
-          teams: swissTeamStats(C, R), matches: matchesView(X, R), proj: swissProjections(X, sim.pc, n),
+          teams: swissTeamStats(C, R), matches: matchesView(X, R), proj: swissProjections(X, sim.pc, n, swissProjSure(X)),
           entries: mine.map((e) => ({ id: e.id, name: e.name, picks: e.picks, updatedAt: e.updatedAt, late: late(e), r: evalSwiss(C, e.picks) })),
           whatIf: X.done || !mine.length ? [] : whatIf(state, st, X, R, Math.min(N, WHATIF_N), base + strHash(st.id), mine),
         };

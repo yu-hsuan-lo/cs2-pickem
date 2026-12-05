@@ -852,16 +852,22 @@
   }
 
   // A matchup that has not been drawn yet: the most likely pairing from the simulation, with how often it appeared.
+  // x.sure (sim-core's swissProjSure): the results so far settle it whoever wins the open matches, so it says 確定 with
+  // no chance. Otherwise the chance never reads 100%: a pairing in every run can still have rare other outcomes.
   function projTitle(x, alts) {
-    const others = (alts || []).filter((y) => y !== x).slice(0, 5).map((y) => `${y.a} vs ${y.b}  ${pct(y.p, 0)}`).join('\n');
-    return `${_t('可能對戰：{m}', { m: `${x.a} vs ${x.b}` })}\n${_t('模擬中 {p} 會出現', { p: pct(x.p, 1) })}${others ? `\n\n${_t('這組其他可能：')}\n${others}` : ''}`;
+    const m = `${x.a} vs ${x.b}`;
+    if (x.sure) return `${_t('確定對戰：{m}', { m })}\n${_t('依瑞士輪的配對規則，已經確定是這組（賽程還沒列出）')}`;
+    const others = (alts || []).filter((y) => y !== x).slice(0, 5).map((y) => `${y.a} vs ${y.b}  ${pct(y.p, 0, !y.sure)}`).join('\n');
+    return `${_t('可能對戰：{m}', { m })}\n${_t('模擬中 {p} 會出現', { p: pct(x.p, 1, true) })}${others ? `\n\n${_t('這組其他可能：')}\n${others}` : ''}`;
   }
   function projHtml(x, alts) {
-    return `<div class="mt proj" title="${esc(projTitle(x, alts))}"><span class="s">${badge(x.a)}</span><span class="ms"><span class="pl">${_t('可能')}</span><small>${pct(x.p, 0)}</small></span><span class="s">${badge(x.b)}</span></div>`;
+    const mid = x.sure ? `<span class="pl">${_t('確定')}</span>` : `<span class="pl">${_t('可能')}</span><small>${pct(x.p, 0, true)}</small>`;
+    return `<div class="mt proj${x.sure ? ' sure' : ''}" title="${esc(projTitle(x, alts))}"><span class="s">${badge(x.a)}</span><span class="ms">${mid}</span><span class="s">${badge(x.b)}</span></div>`;
   }
   function poProjCard(x, alts) {
     const row = (name) => `<div class="pr-row pred">${badge(name)}<span class="pn">${esc(name)}</span><span class="pv"></span></div>`;
-    return `<div class="pcard proj" title="${esc(projTitle(x, alts))}"><div class="meta"><span class="pl">${_t('可能對戰')}</span><span>${pct(x.p, 0)}</span></div>${row(x.a)}${row(x.b)}</div>`;
+    // a playoff card is projected only while a team in it is still unknown, so it is never settled
+    return `<div class="pcard proj" title="${esc(projTitle(x, alts))}"><div class="meta"><span class="pl">${_t('可能對戰')}</span><span>${pct(x.p, 0, true)}</span></div>${row(x.a)}${row(x.b)}</div>`;
   }
 
   function swissHtml(st, view, editing, showActual) {
