@@ -52,10 +52,6 @@ CS2 Major 觀眾通行證的「賽事競猜挑戰」（Pick'Em）作業，到底
 - 賽程、比分、賠率：[OddsPapi](https://oddspapi.io/)
 - 地圖名稱、每張地圖比分、瑞士輪種子：[Liquipedia](https://liquipedia.net/counterstrike/)（CC BY-SA）
 
-### 技術
-
-前端是純 HTML、CSS、JavaScript，沒有框架也不用建置；模擬在瀏覽器的 Web Worker 裡跑。後端是 Cloudflare Workers 加 D1 資料庫。
-
 開發、部署與技術架構，請看 [DEVELOPMENT.md](DEVELOPMENT.md)。
 
 ---
@@ -105,9 +101,5 @@ Now tracking: **PGL Major Singapore 2026**.
 
 - Fixtures, scores and odds: [OddsPapi](https://oddspapi.io/)
 - Map names, per-map scores and Swiss seeding: [Liquipedia](https://liquipedia.net/counterstrike/) (CC BY-SA)
-
-### Tech
-
-Plain HTML, CSS and JavaScript on the front end, with no framework and no build step; the simulation runs in a Web Worker in your browser. The back end is a Cloudflare Worker with a D1 database.
 
 Developer notes (in Chinese), including deployment and the technical architecture: [DEVELOPMENT.md](DEVELOPMENT.md).
