@@ -715,8 +715,10 @@
   // what-if: both sides of the match and the current chance come from runs of about n
   const whatIfDelta = (d, v, n) => deltaSpan(d, changeSe(v, n || 10000, v, n || 10000));
   function whatIfRows(x, m) {
-    // a result that would settle the entry shows its real 0% or 100%; otherwise a chance never rounds to them
-    const row = (team, p, v, sure) => `<div class="wi-r"><span class="wi-t">${_t('{team} 贏', { team: esc(team) })}<small>${_t('勝率 {p}', { p: pct(p, 0) })}</small></span><b>${pct(v, 1, !sure)}</b>${whatIfDelta(v - x.cur, v, x.w.n)}</div>`;
+    // a result that would settle the entry says so (通過 / 未通過, as the leaderboard does), with what it moves the chance
+    // by; otherwise the chance, which never rounds to 0% or 100%
+    const val = (v, sure) => (sure ? `<b class="${resultCls(sure)}">${resultText(sure)}</b>` : `<b>${pct(v, 1, true)}</b>`);
+    const row = (team, p, v, sure) => `<div class="wi-r"><span class="wi-t">${_t('{team} 贏', { team: esc(team) })}<small>${_t('勝率 {p}', { p: pct(p, 0) })}</small></span>${val(v, sure)}${whatIfDelta(v - x.cur, v, x.w.n)}</div>`;
     return row(x.w.a, x.w.p, x.pass[0], x.sure[0]) + row(x.w.b, 1 - x.w.p, x.pass[1], x.sure[1]) + (m && m.live ? `<p class="wi-live">${esc(liveLine(m))}</p>` : '');
   }
   const passWord = (cfg) => (cfg.type === 'swiss' ? _t('通過機率') : _t('三關全過機率'));

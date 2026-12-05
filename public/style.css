@@ -528,6 +528,8 @@ body.touch-dragging { overscroll-behavior: none; }
 .wi-t { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
 .wi-t small { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; }
 .wi-r b { font-size: 14px; }
+.wi-r b.pass { color: var(--accent); }
+.wi-r b.fail { color: var(--muted); }
 .wi-r .td { text-align: right; font-size: 12px; }
 .wi-live, .wi-cap { margin: 4px 0 2px; font-size: 11px; color: var(--muted); }
 .maps-pop .wi-cap { margin: 8px 0 2px; }
