@@ -23,6 +23,14 @@
 <script src="i18n.js"></script>
 </head>
 <body class="game">
+<!-- opening: the coin spins while the data loads and the first pass runs, then flies into the header (app.js introOut) -->
+<div class="intro" id="intro" aria-hidden="true">
+  <div class="intro-bg"></div>
+  <img class="intro-coin" src="coin-128.webp" alt="" width="84" height="84">
+  <p class="intro-t" data-i18n="賽事競猜挑戰">賽事競猜挑戰</p>
+  <div class="intro-bar"></div>
+  <p class="intro-s" id="introStep" data-i18n="載入中…">載入中…</p>
+</div>
 <header class="top">
   <div class="topbar">
     <div class="brand">

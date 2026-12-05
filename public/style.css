@@ -609,3 +609,32 @@ body.touch-dragging { overscroll-behavior: none; }
   from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--hit) 70%, transparent); }
   to { box-shadow: 0 0 0 6px color-mix(in srgb, var(--hit) 0%, transparent); }
 }
+
+/* ---------- opening (index.html #intro): the coin spins while the data loads and the first pass runs; app.js introOut
+   flies it into the header's logo. If the script never gets that far, the cover goes away on its own after 15 s. ---------- */
+.intro {
+  position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px; perspective: 500px; animation: intro-bail 0.4s 15s forwards;
+}
+/* the page's own background (body.game), so the cover fades into the page without a seam */
+.intro-bg {
+  position: absolute; inset: 0; z-index: -1;
+  background: radial-gradient(1200px 600px at 20% -10%, var(--glow1), transparent 60%), radial-gradient(900px 500px at 100% 0%, var(--glow2), transparent 60%), var(--bg);
+}
+.intro-coin { width: 84px; height: 84px; filter: drop-shadow(0 6px 18px rgb(var(--accent-rgb) / 0.35)); }
+.intro-t { margin: 8px 0 0; font-size: 18px; font-weight: 800; letter-spacing: 0.08em; }
+.intro-bar { width: 120px; height: 3px; border-radius: 2px; background: rgb(var(--ov) / 0.1); overflow: hidden; }
+.intro-bar::after { content: ''; display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--accent); transform: translateX(-100%); }
+.intro-s { margin: 0; min-height: 1.5em; font-size: 13px; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .intro-coin { animation: intro-spin 1.8s ease-in-out infinite, intro-fade 0.4s ease-out backwards; }
+  .intro-t { animation: intro-fade 0.5s 0.1s ease-out backwards; }
+  .intro-bar, .intro-s { animation: intro-fade 0.5s 0.25s ease-out backwards; }
+  .intro-bar::after { animation: intro-slide 1.1s ease-in-out infinite; }
+}
+@media (prefers-reduced-motion: reduce) { .intro-bar { display: none; } }
+/* a turn, then a rest facing front */
+@keyframes intro-spin { from { transform: rotateY(0); } 65%, to { transform: rotateY(360deg); } }
+@keyframes intro-fade { from { opacity: 0; transform: translateY(6px); } }
+@keyframes intro-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes intro-bail { to { opacity: 0; visibility: hidden; } }

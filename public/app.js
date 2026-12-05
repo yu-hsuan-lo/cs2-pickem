@@ -389,7 +389,7 @@
       shownWorker = w;
       app.error = null;
       if (!app.tab || !stageCfg(app.tab)) app.tab = defaultTab();
-      renderAll();
+      revealFirst();
       if (app.mode === 'edit') evalDraft();
       if (m.result.N < N_SIMS) simQueued = true; // the quick first pass: the full one follows
     } else {
@@ -408,6 +408,7 @@
   const sameSimInput = (a, b) => !!(a && b) && simInput(a) === simInput(b);
   function renderCalculating() { // before the quick first pass is done
     $('#bracket').innerHTML = `<p class="empty calc">${_t('計算中…')}</p>`;
+    introStep(_t('計算中…'));
   }
   let pollTimer = null;
   function schedule() {
@@ -425,9 +426,10 @@
   const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
   const calm = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
   const still = () => calm.matches || document.hidden || !!app.still || typeof document.body.animate !== 'function';
-  function play(el, frames, opts) {
+  let lead = 0; // ms every animation of a paint waits: the first paint's start as the opening cover clears (revealFirst)
+  function play(el, frames, opts = {}) {
     if (!el) return null;
-    try { return el.animate(frames, Object.assign({ duration: 320, easing: EASE, fill: 'backwards' }, opts)); } catch { return null; }
+    try { return el.animate(frames, Object.assign({ duration: 320, easing: EASE, fill: 'backwards' }, opts, { delay: (opts.delay || 0) + lead })); } catch { return null; }
   }
   const stagger = (els, frames, opts = {}, step = 40) => els.forEach((el, i) => play(el, frames, Object.assign({}, opts, { delay: (opts.delay || 0) + Math.min(i * step, 480) })));
   const FADE_UP = [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }];
@@ -438,12 +440,12 @@
   let counting = null;
   function countTo(from, to) {
     if (counting) cancelAnimationFrame(counting.raf);
-    const c = counting = { v: from, t0: performance.now(), raf: 0 };
+    const c = counting = { v: from, t0: performance.now() + lead, raf: 0 };
     const sig = String(to);
     const step = (now) => {
       const b = $('#left [data-k="bigp"]');
       if (counting !== c || !b || b.dataset.sig !== sig) { if (counting === c) counting = null; return; }
-      const t = Math.min(1, (now - c.t0) / 700);
+      const t = Math.min(1, Math.max(0, (now - c.t0) / 700));
       c.v = t < 1 ? from + (to - from) * (1 - (1 - t) ** 3) : to;
       b.textContent = passPct(c.v);
       const bar = $('#left .bar i');
@@ -553,6 +555,39 @@
     stagger($$('#right > .panel'), FADE_UP, { duration: 380 }, 90);
     $$('#right .lb-row').forEach((el, i) => play(el, [{ opacity: 0, transform: 'translateX(-10px)', '--p': '0%' }, { opacity: 1, transform: 'none', '--p': `${el.dataset.sig}%` }], { duration: 650, delay: 80 + Math.min(i * 35, 500) }));
   }
+  // ---------- opening ----------
+  // The coin of index.html's #intro spins while the state loads and the first pass runs (introStep says which), then
+  // flies into the header's logo while the cover fades and the page comes in. The cover stays at least INTRO_MIN from
+  // the page's start, so a fast load does not flash it, and otherwise only as long as the first pass. An error clears
+  // it too, so the error and the refresh button show; style.css takes it away by itself after 15 s.
+  const INTRO_MIN = 700;
+  function introStep(text) { const s = $('#introStep'); if (s) s.textContent = text; }
+  function introOut() {
+    const intro = $('#intro');
+    if (!intro || intro.dataset.out) return;
+    intro.dataset.out = '1';
+    const coin = $('.intro-coin', intro), logo = $('.brand .logo');
+    const done = () => { intro.remove(); if (logo) logo.style.visibility = ''; };
+    if (document.hidden || typeof intro.animate !== 'function') { done(); return; }
+    if (calm.matches || !coin || !logo) { intro.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200 }).onfinish = done; return; }
+    // from wherever the spin is to the logo's place and size; the rect is read with the spin stopped (no paint between)
+    const from = getComputedStyle(coin).transform;
+    coin.style.animation = 'none';
+    const r = coin.getBoundingClientRect(), t = logo.getBoundingClientRect();
+    const dx = t.left + t.width / 2 - (r.left + r.width / 2), dy = t.top + t.height / 2 - (r.top + r.height / 2);
+    logo.style.visibility = 'hidden';
+    coin.animate([{ transform: from }, { transform: `translate(${dx}px, ${dy}px) scale(${t.width / r.width})` }], { duration: 700, easing: 'cubic-bezier(0.5, 0, 0.2, 1)', fill: 'forwards' }).onfinish = done;
+    for (const el of $$('.intro-bg, .intro-t, .intro-bar, .intro-s', intro)) el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-out', fill: 'forwards' });
+  }
+  // the first result: the page is painted under the cover, its entrances held back until the cover clears
+  function revealFirst() {
+    if (!$('#intro')) { renderAll(); return; }
+    const wait = Math.max(0, INTRO_MIN - performance.now());
+    lead = wait + 250;
+    try { renderAll(); } finally { lead = 0; }
+    setTimeout(introOut, wait);
+  }
+
   // the theme and the language cross-fade (View Transitions, where the browser has them)
   const morph = (f) => (document.startViewTransition && !calm.matches && !document.hidden ? document.startViewTransition(f) : f());
 
@@ -568,6 +603,7 @@
     if (s.quota) parts.push(`API ${s.quota.used}/${s.quota.limit}`);
     if (app.res) parts.push(_t('模擬 {n} 次', { n: app.res.N.toLocaleString() }));
     $('#sync').innerHTML = `<span class="dot ${cls}"></span>${parts.join(' · ')}`;
+    if (app.error && !app.res) introOut(); // nothing to show yet: clear the opening cover so the error and the refresh button show
   }
 
   function renderAll() {
@@ -586,6 +622,7 @@
   const PSEUDO_FX = typeof KeyframeEffect !== 'undefined' && 'pseudoElement' in KeyframeEffect.prototype;
   function renderTabs() {
     $('#eventName').textContent = `${app.state.event.name} · ${_t('作業通過機率')}`;
+    const first = !$('#tabs .stab');
     const old = $('#tabs [aria-selected="true"]');
     const from = old && old.dataset.tab !== app.tab ? old.getBoundingClientRect() : null;
     const idle = old && $('#tabs [aria-selected="false"]');
@@ -597,6 +634,7 @@
       const now = playing(stageRes(s.id));
       return `<button class="stab ${stt.cls}${now ? ' now' : ''}" role="tab" aria-selected="${s.id === app.tab}" data-tab="${esc(s.id)}" title="${stt.label}"><i${now ? ` style="${beat}"` : ''}></i>${esc(_t(s.name))}</button>`;
     }).join('');
+    if (first && !still()) stagger($$('#tabs .stab'), FADE_UP, { duration: 360 }, 60); // the first time: one after another
     // the pill slides over from the tab selected before, and the text darkens as it arrives
     const cur = $('#tabs [aria-selected="true"]');
     if (!from || !cur || still() || !PSEUDO_FX) return;
