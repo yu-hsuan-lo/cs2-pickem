@@ -2,7 +2,7 @@
 
 **[繁體中文](#繁體中文)** · **[English](#english)**
 
-👉 **https://cs2.majorpickem.workers.dev/**
+👉 **https://cs2.yu-hsuan-lo.workers.dev/**
 
 ---
 

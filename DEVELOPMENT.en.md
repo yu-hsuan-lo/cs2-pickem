@@ -6,15 +6,15 @@ This is the English version of [DEVELOPMENT.md](DEVELOPMENT.md). When you change
 
 ## URLs and deployment
 
-- Site: <https://cs2.majorpickem.workers.dev/>
-- Admin page: <https://cs2.majorpickem.workers.dev/admin>
+- Site: <https://cs2.yu-hsuan-lo.workers.dev/>
+- Admin page: <https://cs2.yu-hsuan-lo.workers.dev/admin>
   - The `admin.html` link in the footer redirects to `/admin`.
   - The admin page is kept out of search engines (`X-Robots-Tag` in `_headers`, and `robots.txt`).
 - Names on Cloudflare:
   - The Worker is `cs2`.
-  - The account's workers.dev subdomain is `majorpickem`.
+  - The account's workers.dev subdomain is `yu-hsuan-lo` (the same account's Wikipedia battle game is at `wikibattle.yu-hsuan-lo.workers.dev`).
   - The D1 database is `cs2-pickem`.
-- The old URL `cs2-pickem.cs2-pickem.workers.dev` stopped working when the subdomain changed on 2026-12-01, and the old `cs2-pickem` Worker has been deleted.
+- The old URLs no longer work: `cs2-pickem.cs2-pickem.workers.dev` stopped when the subdomain changed on 2026-12-01 (the old `cs2-pickem` Worker has been deleted), and `cs2.majorpickem.workers.dev` stopped when the subdomain became `yu-hsuan-lo` on 2026-12-06.
   - Don't deploy under the name `cs2-pickem` again, or a second cron will sync the same D1.
 
 Deploying:
@@ -233,7 +233,7 @@ Load the generated SQL into the live D1 with `npx wrangler d1 execute cs2-pickem
 
 ## Admin page
 
-Log in to [`/admin`](https://cs2.majorpickem.workers.dev/admin) with `ADMIN_PASSWORD`; the button at the top right switches between English and Chinese (see [Language and theme](#language-and-theme)). It can:
+Log in to [`/admin`](https://cs2.yu-hsuan-lo.workers.dev/admin) with `ADMIN_PASSWORD`; the button at the top right switches between English and Chinese (see [Language and theme](#language-and-theme)). It can:
 
 - **Data sync**: see the quota, speed and sync log; "Sync now" (uses quota); "Update from Liquipedia".
 - **OddsPapi keys**: see each key's usage, add keys, disable or restore any key (Worker secrets included).
