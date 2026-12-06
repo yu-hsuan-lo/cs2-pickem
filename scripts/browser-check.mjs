@@ -32,7 +32,7 @@ const lang = opt('--lang');
 const theme = opt('--theme');
 if (!outDir || (!live && !opt('--state'))) { console.error('usage: see the top of this file'); process.exit(1); }
 fs.mkdirSync(outDir, { recursive: true });
-const base = live ? 'https://cs2.yu-hsuan-lo.workers.dev/' : 'https://cs2.local/';
+const base = live ? 'https://cs2-pickem.yu-hsuan-lo.workers.dev/' : 'https://cs2.local/';
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
 
 // Chromium ignores the *_PROXY variables; pass the proxy on when there is one (e.g. in a sandbox)

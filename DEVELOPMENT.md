@@ -6,16 +6,21 @@
 
 ## 網址與部署
 
-- 網站：<https://cs2.yu-hsuan-lo.workers.dev/>
-- 管理頁：<https://cs2.yu-hsuan-lo.workers.dev/admin>
+- 網站：<https://cs2-pickem.yu-hsuan-lo.workers.dev/>
+- 管理頁：<https://cs2-pickem.yu-hsuan-lo.workers.dev/admin>
   - 頁尾的 `admin.html` 會自動轉到 `/admin`。
   - 管理頁不給搜尋引擎收錄（`_headers` 的 `X-Robots-Tag` 和 `robots.txt`）。
 - Cloudflare 上的名稱：
-  - Worker 叫 `cs2`。
+  - Worker 叫 `cs2-pickem`，網址就是 `<Worker 名稱>.<子網域>.workers.dev`。
   - 帳號的 workers.dev 子網域是 `yu-hsuan-lo`（同帳號的維基百科對戰在 `wikibattle.yu-hsuan-lo.workers.dev`）。
   - D1 資料庫叫 `cs2-pickem`。
-- 舊網址都已失效：`cs2-pickem.cs2-pickem.workers.dev` 在 2026-12-01 換子網域後失效，舊的 `cs2-pickem` Worker 也已刪除；`cs2.majorpickem.workers.dev` 在 2026-12-06 子網域改成 `yu-hsuan-lo` 後失效。
-  - 不要再用 `cs2-pickem` 這個名字部署，否則會多一個排程同步同一個 D1。
+- 舊網址都已失效：
+  - `cs2-pickem.cs2-pickem.workers.dev`：2026-12-01 換子網域後失效。當時那個 `cs2-pickem` Worker 已經刪除，現在的 `cs2-pickem` 是另一個。
+  - `cs2.majorpickem.workers.dev`：2026-12-06 子網域改成 `yu-hsuan-lo` 後失效。
+  - `cs2.yu-hsuan-lo.workers.dev`：2026-12-06 Worker 從 `cs2` 改名成 `cs2-pickem` 後失效。
+- 要換網址就替 Worker 改名，不要直接改 `wrangler.jsonc` 的 `name` 再部署。直接改名部署會另外建一個新 Worker：它沒有任何 secret，還會多一組排程同步同一個 D1。
+  - 改名可以在 Cloudflare 後台做，或用 API：`PATCH /accounts/<帳號 id>/workers/workers/<Worker id>`，內容 `{"name": "新名字"}`。secret、排程、D1 和其他綁定都會跟著走。
+  - 改名後要改 `wrangler.jsonc` 的 `name`、文件和 `public/index.html` 裡的網址、`public/og.png` 上的網址，並把 Turnstile 小工具允許的網域換成新網址（否則新增作業時人機驗證會失敗）。
 
 部署：
 
@@ -233,7 +238,7 @@ node scripts/backfill-history.mjs out.sql [fixtures.json]   # 從校正下載的
 
 ## 管理頁
 
-[`/admin`](https://cs2.yu-hsuan-lo.workers.dev/admin) 用 `ADMIN_PASSWORD` 登入，右上角可以切換中英文（見〈語言與主題〉）。可以：
+[`/admin`](https://cs2-pickem.yu-hsuan-lo.workers.dev/admin) 用 `ADMIN_PASSWORD` 登入，右上角可以切換中英文（見〈語言與主題〉）。可以：
 
 - **資料同步**：看額度、倍率、同步紀錄；「立即同步」（會用額度）；「從 Liquipedia 更新」。
 - **OddsPapi 金鑰**：看每把的用量，新增金鑰，停用或恢復任何一把（包括 Worker secret）。

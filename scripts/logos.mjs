@@ -5,7 +5,7 @@
 //   node scripts/logos.mjs check           compare team_logo/ with D1 without changing anything (exit 1 if they differ)
 //   node scripts/logos.mjs import [key…]   team_logo/ -> D1, only the files that differ from D1 (or the keys given);
 //                                          needs ADMIN_PASSWORD (environment or .dev.vars); posts /api/admin/logo
-// --base <url> picks another site (default https://cs2.yu-hsuan-lo.workers.dev, e.g. http://localhost:8787 for npm run dev).
+// --base <url> picks another site (default https://cs2-pickem.yu-hsuan-lo.workers.dev, e.g. http://localhost:8787 for npm run dev).
 // Behind a proxy (the WSL sandbox) run it with NODE_USE_ENV_PROXY=1.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +14,7 @@ const root = path.resolve(new URL('..', import.meta.url).pathname);
 const dir = path.join(root, 'team_logo');
 const args = process.argv.slice(2);
 const bi = args.indexOf('--base');
-const base = (bi >= 0 ? args.splice(bi, 2)[1] : 'https://cs2.yu-hsuan-lo.workers.dev').replace(/\/$/, '');
+const base = (bi >= 0 ? args.splice(bi, 2)[1] : 'https://cs2-pickem.yu-hsuan-lo.workers.dev').replace(/\/$/, '');
 const [cmd, ...keys] = args;
 const KEY_RE = /^[a-z0-9]{1,40}$/;
 
