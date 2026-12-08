@@ -659,7 +659,7 @@
         const live = st.matches.filter((m) => !m.winner && Date.parse(m.start) <= Date.now()).length;
         parts.push(`${_t('第 {n} 輪', { n: maxR })}${live ? ` · ${_t('{n} 場進行中', { n: live })}` : ''}`);
       }
-      if (app.mode === 'edit') parts.push(cfg.type === 'swiss' ? _t('拖動隊伍到 3:0／晉級／0:3 的圓圈（手機長按隊伍拖動，或先點隊伍再點圓圈）') : _t('點對戰表裡的隊伍選勝方'));
+      if (app.mode === 'edit') parts.push(cfg.type === 'swiss' ? _t('拖動隊伍到 3:0／晉級／0:3 的圓圈（手機長按隊伍拖動，或先點隊伍再點圓圈）') : _t('把隊伍拖到下一輪或冠軍（手機長按隊伍拖動）'));
     }
     $('#notice').innerHTML = parts.join('<span class="muted">·</span>');
   }
@@ -905,8 +905,12 @@
   function poCard(x, kind, slot, picked, editing, info, T) {
     // a row lights up when its team, the pick on it or its ✓ / ✕ changes (FX.flash)
     const fx = (side, sig) => ` data-k="${kind}${slot}${side}" data-sig="${esc(sig)}" data-fx="flash"`;
+    // While editing, a semifinal's rows take the winners of its two quarterfinals and the final's rows the
+    // winners of the semifinals, dragged in (placePO); every named row can be dragged on.
+    const dk = editing ? (kind === 'sf' ? 'qf' : kind === 'ch' ? 'sf' : null) : null;
+    const drop = (side) => (dk ? ` data-drop="po" data-pk="${dk}" data-ps="${(kind === 'sf' ? 2 * slot : 0) + (side === 'b' ? 1 : 0)}"` : '');
     const row = (name, pred, side) => {
-      if (!name) return `<div class="pr-row empty"${fx(side, '')}>${badge(null)}<span class="pn">${_t('待定')}</span><span class="pv"></span></div>`;
+      if (!name) return `<div class="pr-row empty${dk ? ' po-drop' : ''}"${drop(side)}${fx(side, '')}>${badge(null)}<span class="pn">${dk ? _t('拖入勝方') : _t('待定')}</span><span class="pv"></span></div>`;
       const m = x.m;
       const won = m && m.winner === name;
       const lost = m && m.winner && m.winner !== name;
@@ -915,9 +919,10 @@
       const mark = inf ? (inf.state === 'hit' ? '<i class="mark ok">✓</i>' : inf.state === 'miss' ? '<i class="mark bad">✕</i>' : '') : '';
       let val = '';
       if (m && m.winner && m.score) { const [s1, s2] = m.score.split(':'); val = esc(m.a === name ? s1 : s2); } else if (m) val = noData(m) ? '—' : `${ratio(m.p)[m.a === name ? 0 : 1]}%`;
-      const data = editing ? ` data-po="${kind}" data-slot="${slot}" data-t="${T.indexOf(name)}"` : '';
+      const ti = T.indexOf(name);
+      const data = editing ? ` data-po="${kind}" data-slot="${slot}" data-t="${ti}" draggable="true" data-drag="${ti}" title="${esc(_t('拖到下一輪或冠軍；點一下選它贏這場'))}"` : '';
       const sig = `${name}|${isPick ? 'pick' : ''}|${inf ? inf.state : ''}`;
-      return `<div class="pr-row${isPick ? ' picked' : ''}${won ? ' win' : ''}${lost ? ' lose' : ''}${pred ? ' pred' : ''}"${data}${fx(side, sig)}>${badge(name)}<span class="pn">${esc(name)}</span><span class="pv">${mark}${val}</span></div>`;
+      return `<div class="pr-row${isPick ? ' picked' : ''}${won ? ' win' : ''}${lost ? ' lose' : ''}${pred ? ' pred' : ''}${dk ? ' po-drop' : ''}"${data}${drop(side)}${fx(side, sig)}>${badge(name)}<span class="pn">${esc(name)}</span><span class="pv">${mark}${val}</span></div>`;
     };
     const lv = x.m && !x.m.winner && x.m.live;
     const when = !x.m || x.m.winner ? '' : lv ? `<span class="live" title="${esc(liveTitle(x.m).slice(1))}">${x.m.bo > 1 ? _t('大比分 {s}', { s: `${lv.s1}:${lv.s2}` }) : ''}${lv.r1 + lv.r2 > 0 ? ` · ${lv.r1}:${lv.r2}` : ''}</span>` : `<span>${esc(fmtShort(x.m.start))}</span>`;
@@ -961,7 +966,9 @@
       ? poProjCard(list[0], list)
       : poCard(x, kind, slot, picked(kind, slot), editing, info, T));
     let champHtml;
-    if (champ) {
+    if (editing && !champ) {
+      champHtml = `<span class="badge ghost huge"></span><div class="pn muted">${_t('拖入冠軍')}</div>`;
+    } else if (champ) {
       champHtml = `${chMark}${badge(champ, 'huge')}<div class="pn">${esc(champ)}${champPred ? ` <small class="muted">${_t('（預測）')}</small>` : ''}</div>`;
     } else if (mode === 'actual' && st.teams.length && !stageNoData(st)) {
       const fav = st.teams.slice().sort((a, b) => b.pChamp - a.pChamp)[0];
@@ -973,7 +980,7 @@
       <div class="pocol"><h3>${_t('八強')}</h3><div class="pocards">${qf.map((x, i) => poCard(x, 'qf', i, picked('qf', i), editing, info, T)).join('')}</div></div>
       <div class="pocol"><h3>${_t('四強')}</h3><div class="pocards">${sf.map((x, h) => card(x, 'sf', h, proj.sf && proj.sf[h])).join('')}</div></div>
       <div class="pocol"><h3>${_t('決賽')}</h3><div class="pocards">${card(fin, 'ch', 0, proj.f)}</div></div>
-      <div class="pocol"><h3>${_t('冠軍')}</h3><div class="pocards"><div class="pbox adv champ"${slotFx('champ', champ, chInf && chInf.state)}>${champHtml}</div></div></div>
+      <div class="pocol"><h3>${_t('冠軍')}</h3><div class="pocards"><div class="pbox adv champ${editing ? ' po-drop' : ''}"${editing ? ` data-drop="po" data-pk="ch" data-ps="0"${champ ? ` draggable="true" data-drag="${T.indexOf(champ)}"` : ''}` : ''}${slotFx('champ', champ, chInf && chInf.state)}>${champHtml}</div></div></div>
     </div>`;
   }
 
@@ -1061,7 +1068,7 @@
   function editPanelHtml(cfg, st) {
     const d = draft();
     if (cfg.type !== 'swiss') {
-      return `<div class="panel"><p class="hint" style="margin-top:0">${_t('點對戰表裡的隊伍選勝方：先選 4 個八強勝方，四強從你選的隊伍裡挑，再挑冠軍。')}</p>
+      return `<div class="panel"><p class="hint" style="margin-top:0">${_t('把隊伍拖到下一輪的位置選勝方，也可以直接拖到冠軍，前面的勝場會自動填好。手機長按隊伍即可拖動；點隊伍則是選它贏那一場，再點一次取消。')}</p>
         <div class="row2">${suggestBtn()}<button class="btn" data-act="clear">${_t('清除')}</button></div>${formHtml()}</div>`;
     }
     const T = st.teams;
@@ -1469,6 +1476,24 @@
     if (d.ch && !d.sf.includes(d.ch)) d.ch = null;
     afterDraftChange();
   }
+  // Playoff winner slots a team can be dragged to: quarterfinal i is teams 2i and 2i+1 (its winner goes to
+  // 'qf' slot i), semifinal h is quarterfinals 2h and 2h+1 ('sf' slot h), and anyone can be champion.
+  const poFits = (kind, slot, ti) => ti >= 0 && (kind === 'qf' ? ti >> 1 === slot : kind === 'sf' ? ti >> 2 === slot : kind === 'ch');
+  const dropOk = (z, ti) => !!z && (z.dataset.drop !== 'po' || poFits(z.dataset.pk, Number(z.dataset.ps), ti));
+  // A team dropped on a later round also wins the rounds before it; picks that relied on the team it
+  // replaced are cleared.
+  function placePO(kind, slot, ti) {
+    const st = stageRes(app.tab);
+    const name = st && st.teams[ti] && st.teams[ti].name;
+    if (!name || !poFits(kind, slot, ti)) return;
+    const d = draft();
+    d.qf[ti >> 1] = name;
+    if (kind !== 'qf') d.sf[ti >> 2] = name;
+    if (kind === 'ch') d.ch = name;
+    for (const h of [0, 1]) if (d.sf[h] && d.sf[h] !== d.qf[2 * h] && d.sf[h] !== d.qf[2 * h + 1]) d.sf[h] = null;
+    if (d.ch && !d.sf.includes(d.ch)) d.ch = null;
+    afterDraftChange();
+  }
 
   function startNew() {
     app.mode = 'edit';
@@ -1721,6 +1746,9 @@
       return;
     }
     if (ds.view) { app.mode = 'view'; app.edit = null; app.selTeam = null; app.viewId[app.tab] = ds.view; renderAll(); return; }
+    // a playoff row: a tap picks its team to win that match (dragging places it further, see placePO)
+    if (app.mode === 'edit' && ds.po) { const tm = teams[Number(ds.t)]; if (tm) pickPO(ds.po, Number(ds.slot), tm.name); return; }
+    if (ds.drop === 'po') return;
     if (app.mode === 'edit' && ds.slot != null && ds.drop && app.selTeam) { assign(ds.drop, app.selTeam, Number(ds.slot)); return; }
     if (app.mode === 'edit' && ds.unpick != null) { const tm = teams[Number(ds.unpick)]; if (tm) unassign(tm.name); return; }
     if (app.mode === 'edit' && ds.sel != null) {
@@ -1733,7 +1761,6 @@
       if (ds.drop === 'pool') unassign(app.selTeam); else assign(ds.drop, app.selTeam);
       return;
     }
-    if (app.mode === 'edit' && ds.po) { const tm = teams[Number(ds.t)]; if (tm) pickPO(ds.po, Number(ds.slot), tm.name); return; }
     switch (ds.act) {
       case 'new': startNew(); break;
       case 'editEntry': { const v = currentView(); if (v.kind === 'entry') startEdit(v.entry.id); break; }
@@ -1770,21 +1797,51 @@
     const st = stageRes(app.tab);
     const tm = st && st.teams[ti];
     if (!z || !tm) return;
-    if (z.dataset.drop === 'pool') unassign(tm.name);
+    if (z.dataset.drop === 'po') placePO(z.dataset.pk, Number(z.dataset.ps), ti);
+    else if (z.dataset.drop === 'pool') unassign(tm.name);
     else assign(z.dataset.drop, tm.name, z.dataset.slot != null ? Number(z.dataset.slot) : null);
+  }
+  // while a team is dragged in the playoffs, the slots it can go to are outlined
+  function markTargets(ti) { $$('[data-drop="po"]').forEach((z) => z.classList.toggle('can', dropOk(z, ti))); }
+  function clearTargets() {
+    $$('.over').forEach((x) => x.classList.remove('over'));
+    $$('.po-drop.can').forEach((x) => x.classList.remove('can'));
   }
 
   // ---------- touch drag for phones: long-press a team, drag it onto a circle ----------
-  const touch = { timer: null, active: false, ti: -1, src: null, ghost: null, x0: 0, y0: 0 };
-  const zoneAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest('[data-drop]'); };
+  const touch = { timer: null, active: false, ti: -1, src: null, ghost: null, x0: 0, y0: 0, x: 0, y: 0, raf: 0 };
+  const zoneAt = (x, y, ti) => { const el = document.elementFromPoint(x, y); const z = el && el.closest('[data-drop]'); return dropOk(z, ti) ? z : null; };
   function moveGhost(x, y) { if (touch.ghost) touch.ghost.style.transform = `translate(${x - 30}px, ${y - 78}px)`; }
+  // A finger held near an edge keeps scrolling: the page near the top or bottom, the bracket near its left or
+  // right side (the playoff bracket is wider than a phone, and the champion sits at its far end).
+  function edgeScroll() {
+    touch.raf = 0;
+    if (!touch.active) return;
+    const { x, y } = touch;
+    let moved = false;
+    const maxY = document.documentElement.scrollHeight - window.innerHeight;
+    if (y < 70 && window.scrollY > 0) { window.scrollBy(0, -10); moved = true; }
+    else if (y > window.innerHeight - 70 && window.scrollY < maxY - 1) { window.scrollBy(0, 10); moved = true; }
+    const sc = $('#bracketScroll');
+    const r = sc.getBoundingClientRect();
+    if (y > r.top && y < r.bottom && sc.scrollWidth > sc.clientWidth) {
+      if (x > r.right - 44 && sc.scrollLeft < sc.scrollWidth - sc.clientWidth) { sc.scrollLeft += 9; moved = true; }
+      else if (x < r.left + 44 && sc.scrollLeft > 0) { sc.scrollLeft -= 9; moved = true; }
+    }
+    if (!moved) return;
+    const z = zoneAt(x, y, touch.ti);
+    $$('.over').forEach((o) => { if (o !== z) o.classList.remove('over'); });
+    if (z) z.classList.add('over');
+    touch.raf = requestAnimationFrame(edgeScroll);
+  }
   function endTouchDrag() {
     clearTimeout(touch.timer);
+    cancelAnimationFrame(touch.raf);
     if (touch.ghost) touch.ghost.remove();
     if (touch.src) touch.src.classList.remove('dragging-src');
-    $$('.over').forEach((x) => x.classList.remove('over'));
+    clearTargets();
     document.body.classList.remove('touch-dragging');
-    Object.assign(touch, { timer: null, active: false, ti: -1, src: null, ghost: null });
+    Object.assign(touch, { timer: null, active: false, ti: -1, src: null, ghost: null, raf: 0 });
   }
   document.addEventListener('touchstart', (e) => {
     if (app.mode !== 'edit' || e.touches.length !== 1) return;
@@ -1803,6 +1860,7 @@
       touch.ghost = g;
       moveGhost(touch.x0, touch.y0);
       el.classList.add('dragging-src');
+      markTargets(touch.ti);
       document.body.classList.add('touch-dragging');
       try { if (navigator.vibrate) navigator.vibrate(12); } catch { /* not supported */ }
     }, 220);
@@ -1816,19 +1874,19 @@
     }
     e.preventDefault(); // keep the page still while dragging
     moveGhost(t.clientX, t.clientY);
-    const z = zoneAt(t.clientX, t.clientY);
+    touch.x = t.clientX; touch.y = t.clientY;
+    const z = zoneAt(t.clientX, t.clientY, touch.ti);
     $$('.over').forEach((x) => { if (x !== z) x.classList.remove('over'); });
     if (z) z.classList.add('over');
-    if (t.clientY < 70) window.scrollBy(0, -14);
-    else if (t.clientY > window.innerHeight - 70) window.scrollBy(0, 14);
+    if (!touch.raf) touch.raf = requestAnimationFrame(edgeScroll);
   }, { passive: false });
   document.addEventListener('touchend', (e) => {
     if (!touch.src) return;
     if (!touch.active) { endTouchDrag(); return; } // a plain tap: the click handler takes it
     e.preventDefault(); // no synthetic click after a drag
     const t = e.changedTouches[0];
-    const z = zoneAt(t.clientX, t.clientY);
     const ti = touch.ti;
+    const z = zoneAt(t.clientX, t.clientY, ti);
     endTouchDrag();
     if (z) dropOnto(z, ti);
   }, { passive: false });
@@ -1838,16 +1896,19 @@
   });
 
   // Desktop drag and drop (HTML5). On phones the touch handlers above are used instead.
+  let dragTi = -1; // the team being dragged (dragover cannot read dataTransfer)
   document.addEventListener('dragstart', (e) => {
     const el = e.target.closest && e.target.closest('[data-drag]');
     if (!el || app.mode !== 'edit') return;
     if (touch.src) { e.preventDefault(); return; }
     e.dataTransfer.setData('text/plain', el.dataset.drag);
     e.dataTransfer.effectAllowed = 'move';
+    dragTi = Number(el.dataset.drag);
+    markTargets(dragTi);
   });
   document.addEventListener('dragover', (e) => {
     const z = e.target.closest && e.target.closest('[data-drop]');
-    if (!z || app.mode !== 'edit') return;
+    if (!z || app.mode !== 'edit' || !dropOk(z, dragTi)) return;
     e.preventDefault();
     $$('.over').forEach((x) => { if (x !== z) x.classList.remove('over'); });
     z.classList.add('over');
@@ -1858,15 +1919,16 @@
   });
   document.addEventListener('drop', (e) => {
     const z = e.target.closest && e.target.closest('[data-drop]');
-    if (!z || app.mode !== 'edit') return;
+    const ti = Number(e.dataTransfer.getData('text/plain'));
+    if (!z || app.mode !== 'edit' || !dropOk(z, ti)) return;
     e.preventDefault();
     z.classList.remove('over');
     const st = stageRes(app.tab);
-    const tm = st && st.teams[Number(e.dataTransfer.getData('text/plain'))];
+    const tm = st && st.teams[ti];
     if (!tm) return;
-    dropOnto(z, Number(e.dataTransfer.getData('text/plain')));
+    dropOnto(z, ti);
   });
-  document.addEventListener('dragend', () => $$('.over').forEach((x) => x.classList.remove('over')));
+  document.addEventListener('dragend', () => { dragTi = -1; clearTargets(); });
 
   // ---------- a newer front end was deployed: offer a reload ----------
   function showUpdate() {

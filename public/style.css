@@ -263,6 +263,13 @@ h1 { font-size: 17px; margin: 0; letter-spacing: 0.04em; }
 .pr-row.empty .pn { color: var(--line2); }
 .champ { text-align: center; padding: 14px 10px; }
 .champ .pn { margin-top: 8px; font-weight: 700; }
+/* playoff picks by drag and drop: the next round's rows and the champion box take a dragged team */
+.pr-row[draggable], .champ[draggable] { cursor: grab; }
+.pr-row, .champ { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.pr-row.po-drop.empty .pn { color: var(--muted); font-style: italic; font-size: 13px; }
+.po-drop { transition: box-shadow 0.12s, background-color 0.12s; }
+.po-drop.can { box-shadow: inset 0 0 0 2px rgba(240, 160, 48, 0.5); }
+.po-drop.over { box-shadow: inset 0 0 0 2px var(--accent); background: rgba(240, 160, 48, 0.18); }
 
 /* ---------- left panel ---------- */
 .who { font-weight: 700; display: flex; justify-content: space-between; gap: 8px; align-items: center; }

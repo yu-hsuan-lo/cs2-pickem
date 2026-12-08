@@ -80,7 +80,7 @@
     '第 {n} 輪': 'Round {n}',
     '{n} 場進行中': '{n} live',
     '拖動隊伍到 3:0／晉級／0:3 的圓圈（手機長按隊伍拖動，或先點隊伍再點圓圈）': 'Drag teams into the 3-0, Advance and 0-3 slots (on mobile, long-press to drag, or tap a team and then a slot)',
-    '點對戰表裡的隊伍選勝方': 'Tap a team in the bracket to pick the winner',
+    '把隊伍拖到下一輪或冠軍（手機長按隊伍拖動）': 'Drag teams into the next round or straight to Champion (on mobile, long-press to drag)',
 
     // pick boxes
     '3:0 · 晉級': '3-0',
@@ -238,7 +238,10 @@
     '取消': 'Cancel',
     '刪除這份作業': 'Delete these picks',
     '請照你在遊戲內實際填的作業輸入。之後修改或刪除需要 PIN。': 'Enter the picks you actually locked in-game. You’ll need your PIN to edit or delete them.',
-    '點對戰表裡的隊伍選勝方：先選 4 個八強勝方，四強從你選的隊伍裡挑，再挑冠軍。': 'Tap teams in the bracket: pick 4 quarterfinal winners, then 2 semifinal winners from those, then the champion.',
+    '把隊伍拖到下一輪的位置選勝方，也可以直接拖到冠軍，前面的勝場會自動填好。手機長按隊伍即可拖動；點隊伍則是選它贏那一場，再點一次取消。': 'Drag a team into the next round to pick it to win, or straight to Champion: its earlier wins fill in on the way. On mobile, long-press a team to drag it. Tapping a team picks it to win that match; tap again to undo.',
+    '拖入勝方': 'Drag the winner here',
+    '拖入冠軍': 'Drag your champion here',
+    '拖到下一輪或冠軍；點一下選它贏這場': 'Drag to the next round or to Champion; click to pick it to win this match',
     '推薦作業': 'Suggest picks',
     '清除': 'Clear',
     '拖動隊伍做出選擇': 'Drag teams to pick',
