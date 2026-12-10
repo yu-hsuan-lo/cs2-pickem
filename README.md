@@ -25,7 +25,7 @@ CS2 Major 觀眾通行證的「賽事競猜挑戰」（Pick'Em）作業，到底
 - **作業排行榜**：每份作業依通過機率排序，並列出已中、已錯和期望答對數。點名字可以在對戰表上看他填了什麼。
 - **填作業**：瑞士輪把隊伍拖到 3:0、晉級、0:3 的圓圈（手機長按拖動，或先點隊伍再點圓圈）；淘汰賽把隊伍拖到下一輪，也可以直接拖到冠軍，前面的勝場會自動填好。名字公開顯示，修改和刪除要用自己設的 PIN。
 - **每個選擇的狀態**：猜中的打勾、猜錯的打叉，還沒分出結果的標出命中機率。
-- **推薦作業**：一鍵填入模擬中通過機率最高的組合。
+- **推薦作業**：一鍵填入模擬中通過機率最高的組合；淘汰賽則是讓你的硬幣最有機會升級的組合。
 - **網站最佳預測**：每個階段開打前，網站自己用「推薦作業」填一份放進排行榜，和大家一起比。
 - **誰贏會怎樣**：每場進行中的比賽，哪一隊贏的話你的通過機率會變成多少。
 - **即時比分修正**：比賽打到一半時，依目前的地圖比分和回合比分修正勝率。
@@ -67,7 +67,7 @@ Now tracking: **PGL Major Singapore 2026**.
 - **Leaderboard**: every entry ranked by its odds to pass, with correct, wrong and expected picks. Click a name to see their picks on the bracket.
 - **Add your picks**: in the Swiss stages, drag teams into the 3-0, Advance and 0-3 slots (on mobile, long-press to drag, or tap a team and then a slot). In the playoffs, drag a team into the next round, or straight to Champion to fill in its wins on the way. Your name is public; a PIN you set protects edits and deletes.
 - **Every pick at a glance**: a check for a correct pick, a cross for a wrong one, and the chance to hit for picks still open.
-- **Suggest picks**: fills in the picks with the best simulated odds in one tap.
+- **Suggest picks**: fills in the picks with the best simulated odds in one tap; in the playoffs, the picks most likely to upgrade your coin.
 - **Site's best picks**: before each stage locks, the site enters its own suggested picks on the leaderboard to play along.
 - **What if**: for every live match, your odds if either team wins.
 - **Live score adjustment**: mid-match win chances are adjusted for the current map and round score.

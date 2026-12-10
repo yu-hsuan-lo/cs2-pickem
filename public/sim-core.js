@@ -783,9 +783,12 @@
     return { w30: cur.slice(0, 2).map(nm), adv: cur.slice(2, 8).map(nm), l03: cur.slice(8, 10).map(nm) };
   }
 
-  function suggestPO(C) {
+  // k: how many of the three challenges the person needs (their Major Coin's next tier, see public/app.js coinTarget):
+  // the picks most likely to complete at least k of them. Without k (or with one no picks can reach), all three.
+  function suggestPO(C, k) {
     const { P } = C;
     if (!P.ready) return null;
+    const need = k >= 1 && k <= 3 ? k : 3;
     let best = null, bestScore = -1;
     for (let q = 0; q < 16; q++) {
       const qf = [0, 1, 2, 3].map((i) => P.teams[2 * i + ((q >> i) & 1)]);
@@ -794,7 +797,9 @@
         for (let c = 0; c < 2; c++) {
           const picks = { qf, sf, ch: sf[c] };
           const r = evalPO(C, picks);
-          const sc = r.pPass + r.exp * 1e-6;
+          let p = 0;
+          for (let n = need; n <= 3; n++) p += r.dist[n];
+          const sc = p + r.exp * 1e-6;
           if (sc > bestScore) { bestScore = sc; best = picks; }
         }
       }

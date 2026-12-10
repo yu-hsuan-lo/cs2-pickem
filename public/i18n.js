@@ -257,6 +257,7 @@
     '輸入「{n}」的 PIN': 'Enter the PIN for “{n}”',
     '目前無法推薦': 'Can’t suggest picks right now',
     '已填入模擬中通過機率最高的組合': 'Filled in the picks with the best simulated odds',
+    '已填入模擬中硬幣升級機率最高的組合': 'Filled in the picks with the best simulated odds to upgrade your coin',
     '要選滿 2 隊 3:0、6 隊晉級、2 隊 0:3': 'Pick 2 teams to go 3-0, 6 to advance and 2 to go 0-3',
     '八強、四強、冠軍都要選': 'Pick your quarterfinal and semifinal winners and a champion',
     '請輸入名字': 'Enter a name',

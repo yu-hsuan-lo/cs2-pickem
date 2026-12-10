@@ -31,7 +31,7 @@ self.onmessage = (e) => {
     } else if (msg.type === 'suggest') {
       const C = cache[msg.stage];
       let picks = null;
-      if (C) picks = C.S ? self.SimCore.suggestSwiss(C) : self.SimCore.suggestPO(C);
+      if (C) picks = C.S ? self.SimCore.suggestSwiss(C) : self.SimCore.suggestPO(C, msg.k);
       self.postMessage({ type: 'suggest', id: msg.id, picks });
     }
   } catch (err) {

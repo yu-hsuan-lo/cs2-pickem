@@ -96,7 +96,7 @@
       if (msg.type === 'history') return { type: 'history', h: SC.stageHistory(msg.state, msg.stage, msg.N, msg.hist) };
       const C = inlineCache[msg.stage];
       if (msg.type === 'eval') return { type: 'eval', r: C ? (C.S ? SC.evalSwiss(C, msg.picks) : SC.evalPO(C, msg.picks)) : null };
-      if (msg.type === 'suggest') return { type: 'suggest', picks: C ? (C.S ? SC.suggestSwiss(C) : SC.suggestPO(C)) : null };
+      if (msg.type === 'suggest') return { type: 'suggest', picks: C ? (C.S ? SC.suggestSwiss(C) : SC.suggestPO(C, msg.k)) : null };
     } catch (err) {
       return { type: 'error', error: String((err && err.stack) || err) };
     }
@@ -1622,14 +1622,17 @@
     app.suggesting = true;
     redrawSuggest();
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); // paint it first (matters without a worker)
-    const m = await ask({ type: 'suggest', stage });
+    // the playoffs: the picks most likely to take this person's coin up a tier (k challenges, coinTarget); a Swiss
+    // stage's pass is all it can add to the coin, so there it is the pass chance
+    const po = isPO(stage);
+    const m = await ask({ type: 'suggest', stage, k: po ? coinTarget(draftPerson()).k : undefined });
     app.suggesting = false;
     redrawSuggest();
     if (!m.picks) { toast(_t('目前無法推薦'), true); return; }
     if (app.tab !== stage || app.mode !== 'edit') return; // the user moved on meanwhile
     app.drafts[stage] = m.picks;
     afterDraftChange();
-    toast(_t('已填入模擬中通過機率最高的組合'));
+    toast(po ? _t('已填入模擬中硬幣升級機率最高的組合') : _t('已填入模擬中通過機率最高的組合'));
   }
 
   async function save() {

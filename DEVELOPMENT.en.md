@@ -355,7 +355,8 @@ Also update the event name and the screenshots (`docs/`) in the README.
   - The playoffs number is "the chance the coin reaches its next tier", not all three challenges (the user asked for this on 2026-12-10): in the game each of the three playoffs challenges counts on its own.
     - The target is the next tier above where the person stands without the playoffs' three (their other stages' challenges, activating the coin, filling in the playoffs picks). The number is the chance of completing at least as many of the three as that takes (`coinTarget`, `coinChance`, `coinR` in `app.js`).
     - The big number on the left, the leaderboard (also sorted by it), "Live now" and the trend chart all use it; a settled result reads "Upgraded" or "No upgrade". Everyone's target is different, so the leaderboard numbers don't compare like for like.
-    - "Suggest picks" and the site's best picks still choose the picks most likely to clear all three.
+    - In the playoffs, "Suggest picks" aims at the target of whoever is filling in the picks (the user asked for this on 2026-12-10): it chooses the picks most likely to complete at least as many challenges as the upgrade takes (`k` from `coinTarget`, `suggestPO(C, k)`). The person is the entry being edited, or for a new entry the name typed in the form; when no picks can get them there, it goes for all three as before. In a Swiss stage passing is the only challenge left to add, so it still chooses the best pass odds.
+    - The site's best picks still go for all three (`siteSuggest` passes no `k`).
 - OddsPapi has marked matches cancelled days after they were played (`status` 3, two Stage 2 matches on 2026-12-07). A match with a winner always counts; only a cancelled match without one is left out (`dropped` in `sim-core.js` and `worker.js`).
 
 ## Odds over time and history data
