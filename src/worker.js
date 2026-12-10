@@ -6,6 +6,9 @@ import { LP_API, parseLpMatches, lpMapNames, lpResults, lpLearnPairs, lpSeeds } 
 import {
   clientIp, burstOk, lockedUntil, bump, bumpStmt, clear, sweep, sameSecret, crossSite, readJson, turnstileOk, SECURITY_HEADERS,
 } from './guard.js';
+import '../public/sim-core.js'; // the page's simulation (a classic script that sets globalThis.SimCore), for siteEntryStep
+
+const { SimCore } = globalThis;
 
 const TOURNAMENT_ID = 400014; // OddsPapi "PGL Major Singapore" (Counter-Strike 2)
 const ODDS_BOOK = 'pinnacle';
@@ -262,7 +265,7 @@ async function adminAuth(req, env) {
 }
 
 async function stageTeams(env, st) {
-  const r = await env.DB.prepare('SELECT p1, p2 FROM fixtures WHERE start_time >= ? AND start_time < ? AND (status IS NULL OR status != 3)')
+  const r = await env.DB.prepare('SELECT p1, p2 FROM fixtures WHERE start_time >= ? AND start_time < ? AND (status IS NULL OR status != 3 OR winner IS NOT NULL)')
     .bind(st.from, st.to).all();
   const s = new Set();
   for (const f of r.results) { if (f.p1) s.add(f.p1); if (f.p2) s.add(f.p2); }
@@ -450,7 +453,9 @@ function allowanceForToday(nowMs, remainingAtDayStart) {
 // outgoing addresses are throttled at times) is retried soon, likely from another data centre: 5 min, doubling while
 // it keeps failing, up to 40 min.
 const lpRetry = (fails) => Math.min(5 * MIN * 2 ** (fails - 1), 40 * MIN);
-const lpInStage = (s, fixtures) => fixtures.filter((f) => f.start_time >= s.from && f.start_time < s.to && f.p1 && f.p2 && f.status !== 3);
+// cancelled by OddsPapi (status 3) and without a result; one with a result was played (public/sim-core.js dropped)
+const dropped = (f) => f.status === 3 && !f.winner;
+const lpInStage = (s, fixtures) => fixtures.filter((f) => f.start_time >= s.from && f.start_time < s.to && f.p1 && f.p2 && !dropped(f));
 // A match started over 3 h ago (up to 3 days) without a result: OddsPapi has it stuck "in progress" and has no score.
 const lpStuck = (f, now) => !f.winner && now - Date.parse(f.start_time) > 3 * HOUR && now - Date.parse(f.start_time) < 72 * HOUR;
 // How often a stage page is worth reading now, or null: every LP_GAP while a match is in progress or one finished in
@@ -620,7 +625,7 @@ async function sync(env, { force = false } = {}) {
   // A round announced only in part: a stage whose match count sits between the round totals (Swiss rounds have 8,
   // 8, 8, 6 and 3 matches, the playoffs 4, 2 and 1) is still getting pairings, so it is polled like a wait for them.
   const partialRound = STAGES.some((s) => {
-    const n = fixtures.filter((f) => f.status !== 3 && f.start_time >= s.from && f.start_time < s.to).length;
+    const n = fixtures.filter((f) => !dropped(f) && f.start_time >= s.from && f.start_time < s.to).length;
     return n > 0 && now < Date.parse(s.to) && !ROUND_TOTALS[s.type].includes(n);
   });
   const awaiting = partialRound || (!unresolved.some((f) => now - startMs(f) < 8 * HOUR) && upcoming().length === 0);
@@ -809,6 +814,63 @@ async function sync(env, { force = false } = {}) {
 }
 
 // ---------- team logos (128px PNG, URL carries a version so it can be cached forever) ----------
+// ---------- the site's own picks (網站最佳預測) ----------
+// Each stage gets the site's best picks (the page's 推薦作業) as a reference entry under the reserved name SITE_ENTRY,
+// added by the cron: in the last SITE_LEAD before the stage's first match, from the state then; or, if that was
+// missed, after it from what was known at that first match (prices up to then from odds_hist, no results; see
+// SimCore.stateAt), which makes its updated_at later than the first match (the page says it was worked out again).
+// Only while the stage is on (before its `to`), so stages already over are left as they are. The playoffs are worked
+// out exactly; a Swiss stage from SITE_N runs, which the free plan's CPU time allows. An invocation that runs over is
+// cut off, so each stage gets SITE_TRIES tries (counted in kv 'site_pick' before the work), each with a quarter of
+// the runs of the last. Its PIN is random and never shown: the admin edits or deletes it with the admin password.
+const SITE_LEAD = 30 * MIN;
+const SITE_N = 4000;
+const SITE_TRIES = 3;
+async function siteEntryStep(env, now) {
+  // one small read a minute once every stage on has its entry
+  const on = STAGES.filter((s) => now < Date.parse(s.to) && now >= Date.parse(s.from) - SITE_LEAD);
+  if (!on.length) return null;
+  const have = await env.DB.prepare('SELECT stage FROM entries WHERE name = ?').bind(SITE_ENTRY).all();
+  const done = new Set(have.results.map((r) => r.stage));
+  const open = on.filter((s) => !done.has(s.id));
+  if (!open.length) return null;
+  const fx = await env.DB.prepare('SELECT start_time, status, winner FROM fixtures WHERE p1 IS NOT NULL AND p2 IS NOT NULL').all();
+  const firstOf = (s) => Math.min(...fx.results.filter((f) => !dropped(f) && f.start_time >= s.from && f.start_time < s.to).map((f) => Date.parse(f.start_time)));
+  const due = open.filter((s) => now >= firstOf(s) - SITE_LEAD);
+  if (!due.length) return null;
+  const tries = (await kvGet(env, 'site_pick', {})) || {};
+  const s = due.find((x) => (tries[x.id] || 0) < SITE_TRIES);
+  if (!s) return null;
+  const first = firstOf(s);
+  const n = tries[s.id] || 0;
+  tries[s.id] = n + 1;
+  await kvSet(env, 'site_pick', tries);
+  const state = JSON.parse((await kvRaw(env, 'state')) || 'null');
+  let hist = null;
+  if (now >= first) {
+    const o = await env.DB.prepare('SELECT fixture_id, at, o1, o2 FROM odds_hist WHERE at <= ? ORDER BY fixture_id, at').bind(iso(first)).all();
+    hist = { odds: o.results.map((r) => [r.fixture_id, r.at, r.o1, r.o2]) };
+  }
+  const out = state && SimCore.siteSuggest(state, s.id, Math.min(now, first), hist, SITE_N >> (2 * n));
+  if (!out) { // not ready (pairings still coming in): not a try
+    tries[s.id] = n;
+    await kvSet(env, 'site_pick', tries);
+    return null;
+  }
+  const pin = await makePin(crypto.randomUUID());
+  const at = iso(now);
+  const r = await env.DB.prepare('INSERT OR IGNORE INTO entries (id, stage, name, picks, pin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), s.id, SITE_ENTRY, JSON.stringify(out.picks), pin, at, at).run();
+  const meta = (await kvGet(env, 'meta', {})) || {};
+  meta.log = Array.isArray(meta.log) ? meta.log : [];
+  const parts = [['網站最佳預測：{s}', { s: s.name }], now >= first ? ['（用開賽前的資料重建）'] : null, [' 通過機率 {p}%', { p: (out.r.pPass * 100).toFixed(1) }]].filter(Boolean);
+  meta.log.unshift({ t: at, ep: 'site', st: 200, note: parts.map(([text, v]) => (v ? text.replace(/\{(\w+)\}/g, (m, k) => String(v[k])) : text)).join(''), parts });
+  if (meta.log.length > 80) meta.log.length = 80;
+  await kvSet(env, 'meta', meta);
+  if (r.meta && r.meta.changes) await rebuildState(env);
+  return { stage: s.id, picks: out.picks };
+}
+
 async function serveLogo(env, key) {
   const r = await env.DB.prepare('SELECT data FROM logos WHERE k = ?').bind(key).first();
   if (!r) return new Response('not found', { status: 404, headers: SECURITY_HEADERS });
@@ -971,7 +1033,9 @@ export default {
     }
   },
   async scheduled(_event, env, ctx) {
-    ctx.waitUntil(sync(env).catch((e) => console.error('sync failed', e)));
+    // the site's own picks only after the sync, whose work is then saved even if this one runs out of CPU time
+    ctx.waitUntil(sync(env).catch((e) => console.error('sync failed', e))
+      .then(() => siteEntryStep(env, Date.now())).catch((e) => console.error('site entry failed', e)));
     ctx.waitUntil(sweep(env).catch(() => {}));
   },
 };

@@ -196,7 +196,8 @@
     if (!r) return null;
     return certainty(r, type) || (done ? (r.pPass >= 0.5 ? 'ok' : 'bad') : null);
   }
-  const resultText = (res) => (res === 'ok' ? _t('通過') : _t('未通過'));
+  // the playoffs count the Major Coin's next tier (coinR): reached it or not
+  const resultText = (res, stageId = app.tab) => (isPO(stageId) ? (res === 'ok' ? _t('已升級') : _t('沒升級')) : res === 'ok' ? _t('通過') : _t('未通過'));
   const resultCls = (res) => (res === 'ok' ? 'pass' : 'fail');
   function pickInfo(r) {
     const m = {};
@@ -266,6 +267,61 @@
     return `<i class="coin t-${tier.key}${cls ? ` ${cls}` : ''}"${a11y}></i>`;
   }
 
+  // ---------- the playoffs number: the chance the Major Coin reaches its next tier ----------
+  // sim-core scores a playoffs entry on all three challenges together (pPass, sure). For the coin each one counts on
+  // its own, so the playoffs show instead the chance of completing enough of them to reach the coin's next tier from
+  // where the person stands without them (their other stages, the coin itself and filling in the picks). evalPO
+  // gives dist (the chance of completing 0…3 of them) and chs (each one's state); coinR turns them into pPass and
+  // sure, so everything that shows an entry's chance shows this one. The all-three numbers stay as pAll and sureAll.
+  const isPO = (stageId) => !!(app.state && app.state.stages.some((s) => s.id === stageId && s.type === 'playoffs'));
+  function coinTarget(person) {
+    const c = coinInfo(person);
+    const po = c.rows.find((r) => isPO(r.id));
+    const base = c.done - (po ? po.ok : 0) + 1; // + filling in the picks
+    const tier = c.tiers.find((t) => t.need > base) || null;
+    return { tier, k: tier ? tier.need - base : 0 };
+  }
+  function coinChance(dist, chs, k) {
+    if (!dist || !chs) return null;
+    if (k <= 0) return { p: 1, sure: 'ok' };
+    let p = 0;
+    for (let n = k; n <= 3; n++) p += dist[n] || 0;
+    const ok = chs.filter((x) => x === 'ok').length, bad = chs.filter((x) => x === 'bad').length;
+    return { p, sure: ok >= k ? 'ok' : 3 - bad < k ? 'bad' : null };
+  }
+  function coinR(r, person) {
+    if (!r || !r.dist || r.pAll !== undefined) return r;
+    const t = coinTarget(person);
+    const v = coinChance(r.dist, r.chs, t.k);
+    return Object.assign({}, r, { pAll: r.pPass, sureAll: r.sure, pPass: v.p, sure: v.sure, coin: t });
+  }
+  // A new run's result (app.res): the playoffs entries and what-ifs get the coin numbers, the list re-sorted by them.
+  function coinize(res) {
+    for (const s of app.state.stages) {
+      const st = s.type === 'playoffs' && res.stages[s.id];
+      if (!st || !st.entries) continue;
+      for (const e of st.entries) e.r = coinR(e.r, e);
+      st.entries.sort((x, y) => (y.r ? y.r.pPass : -1) - (x.r ? x.r.pPass : -1) || (y.r ? y.r.exp : 0) - (x.r ? x.r.exp : 0));
+      for (const w of st.whatIf || []) {
+        for (const e of st.entries) {
+          if (!w.dist || !w.dist[e.id] || !w.pass[e.id]) continue;
+          const t = coinTarget(e);
+          const v = [0, 1].map((i) => coinChance(w.dist[e.id][i], w.chs[e.id][i], t.k));
+          if (v.some((x) => !x)) continue;
+          w.pass[e.id] = v.map((x) => x.p);
+          w.sure[e.id] = v.map((x) => x.sure);
+        }
+      }
+    }
+  }
+  // the person a draft belongs to: the entry being edited, else whoever the name typed in the form is
+  const draftPerson = () => app.edit || { id: null, name: app.formName || '' };
+  // the name of the playoffs number for one person: 升到{tier}的機率
+  const coinWord = (person) => {
+    const t = coinTarget(person).tier;
+    return t ? _t('升到{c}的機率', { c: _t(t.name) }) : _t('硬幣升級機率');
+  };
+
   function defaultTab() {
     const t = Date.now();
     const st = app.state.stages;
@@ -316,7 +372,7 @@
   function currentView() {
     const st = stageRes(app.tab);
     if (!st) return { kind: 'none' };
-    if (app.mode === 'edit') return { kind: 'draft', picks: draft(), r: app.draftEval };
+    if (app.mode === 'edit') return { kind: 'draft', picks: draft(), r: isPO(app.tab) ? coinR(app.draftEval, draftPerson()) : app.draftEval };
     const list = st.entries || [];
     let e = list.find((x) => x.id === app.viewId[app.tab]);
     if (!e) {
@@ -386,6 +442,7 @@
     if (m.type === 'result') {
       app.state = state;
       app.res = m.result;
+      coinize(app.res);
       shownWorker = w;
       app.error = null;
       if (!app.tab || !stageCfg(app.tab)) app.tab = defaultTab();
@@ -721,7 +778,7 @@
     const row = (team, p, v, sure) => `<div class="wi-r"><span class="wi-t">${_t('{team} 贏', { team: esc(team) })}<small>${_t('勝率 {p}', { p: pct(p, 0) })}</small></span>${val(v, sure)}${whatIfDelta(v - x.cur, v, x.w.n)}</div>`;
     return row(x.w.a, x.w.p, x.pass[0], x.sure[0]) + row(x.w.b, 1 - x.w.p, x.pass[1], x.sure[1]) + (m && m.live ? `<p class="wi-live">${esc(liveLine(m))}</p>` : '');
   }
-  const passWord = (cfg) => (cfg.type === 'swiss' ? _t('通過機率') : _t('三關全過機率'));
+  const passWord = (cfg, person) => (cfg.type === 'swiss' ? _t('通過機率') : coinWord(person));
   // left panel: every match in progress, for the viewed entry
   function whatIfHtml() {
     const st = stageRes(app.tab);
@@ -732,7 +789,7 @@
       return `<div class="wi"><div class="wi-h">${badge(w.a)}<span>vs</span>${badge(w.b)}</div>${whatIfRows(x, byId.get(w.id))}</div>`;
     }).join('');
     if (!items) return '';
-    return `<div class="panel whatif"><div class="card-head"><h2>${_t('進行中的比賽')}</h2><span class="muted">${_t('誰贏的話{w}', { w: passWord(stageCfg(app.tab)) })}</span></div>${items}</div>`;
+    return `<div class="panel whatif"><div class="card-head"><h2>${_t('進行中的比賽')}</h2><span class="muted">${_t('誰贏的話{w}', { w: passWord(stageCfg(app.tab), currentView().entry) })}</span></div>${items}</div>`;
   }
 
   // Name of the k-th map (1-based) of a match, from Liquipedia, or ''
@@ -1098,7 +1155,7 @@
   // and shown until the one for the current version is done.
   const hist = new Map(); // `${v}:${stage}` -> history, 'loading', or null
   const lastHist = new Map(); // stage -> newest finished history of any version
-  const histStoreKey = (stage) => `trend:${(app.state && app.state.event && app.state.event.name) || ''}:${stage}`;
+  const histStoreKey = (stage) => `trend2:${(app.state && app.state.event && app.state.event.name) || ''}:${stage}`;
   function lastHistory(stage) {
     if (!lastHist.has(stage)) {
       let h = null;
@@ -1145,14 +1202,23 @@
   function trendHtml(entry, cfg) {
     const h = historyFor(app.tab);
     if (h === 'loading') { // first replay on this device: hold the chart's place
-      return `<div class="panel trend"><div class="card-head"><h2>${_t('通過機率走勢')}</h2><span class="muted">${_t('計算中…')}</span></div><div class="trend-wait"></div></div>`;
+      return `<div class="panel trend"><div class="card-head"><h2>${_t(cfg.type === 'playoffs' ? '升級機率走勢' : '通過機率走勢')}</h2><span class="muted">${_t('計算中…')}</span></div><div class="trend-wait"></div></div>`;
     }
-    if (!h || !h.steps.length || !h.p[entry.id]) return '';
+    // one entry's chance at each step and whether it was settled then (sim-core's replay), so its 0% or 100% is real; a
+    // replay kept from an older version has no sure and shows every point as a chance. The playoffs count the Major
+    // Coin's next tier (coinR), from each step's dist and chs: a replay without them is not shown.
+    const series = (e) => {
+      if (!h.p[e.id]) return null;
+      if (cfg.type === 'swiss') return { p: h.p[e.id], sure: (h.sure && h.sure[e.id]) || [] };
+      if (!h.d || !h.d[e.id]) return null;
+      const k = coinTarget(e).k;
+      const v = h.d[e.id].map((d, i) => coinChance(d, h.c[e.id][i], k));
+      return { p: v.map((x) => (x ? x.p : null)), sure: v.map((x) => (x ? x.sure : null)) };
+    };
+    const own = h && h.steps.length ? series(entry) : null;
+    if (!own) return '';
     // n = runs behind each point: N_HIST for the replay, the main pass for the current chance
-    // sure: the entry was settled at that point (sim-core's replay), so its 0% or 100% is real; a replay kept from an
-    // older version has none and shows every point as a chance
-    const sureAt = (id, i) => (h.sure && h.sure[id] ? h.sure[id][i] : null);
-    const pts = h.p[entry.id].map((v, i) => ({ v, step: i ? h.steps[i - 1] : null, n: N_HIST, sure: sureAt(entry.id, i) }));
+    const pts = own.p.map((v, i) => ({ v, step: i ? h.steps[i - 1] : null, n: N_HIST, sure: own.sure[i] || null }));
     const curOf = (e) => (e.r ? (certainty(e.r, cfg.type) === 'ok' ? 1 : certainty(e.r, cfg.type) === 'bad' ? 0 : e.r.pPass) : null);
     const cur = curOf(entry);
     const live = ((stageRes(app.tab) || {}).matches || []).some((m) => m.live && !m.winner);
@@ -1175,7 +1241,8 @@
     const others = ((stageRes(app.tab) || {}).entries || []).filter((e) => e.id !== entry.id);
     const byName = (nm) => others.find((e) => normName(e.name) === normName(nm)) || null;
     const cmp = app.trendCmp === '' ? null : (app.trendCmp && byName(app.trendCmp)) || (entry.name === SITE_ENTRY ? null : byName(SITE_ENTRY));
-    let sp = cmp && h.p[cmp.id] ? h.p[cmp.id].map((v, i) => ({ v, sure: sureAt(cmp.id, i) })) : null;
+    const cs = cmp ? series(cmp) : null;
+    let sp = cs ? cs.p.map((v, i) => ({ v, sure: cs.sure[i] || null })) : null;
     if (sp) {
       const sc = curOf(cmp), sure = certainty(cmp.r, cfg.type);
       if (pts[n - 1].now) sp.push({ v: sc, sure }); else if (sc != null) Object.assign(sp[sp.length - 1], { v: sc, sure });
@@ -1206,17 +1273,18 @@
       return `<li><span class="tm">${p.now ? _t('現在（比賽進行中）') : `${esc(roundName(p.step.round))} · ${stepText(p.step, true)}`}</span><span class="tv">${ptPct(p, 0)}</span>${trendDelta(p, pts[k - 1], deltaSpan)}</li>`;
     }).reverse().join('');
     const results = h.steps.filter((x) => x.kind === 'result').length;
+    const po = cfg.type === 'playoffs'; // the playoffs chart the Major Coin's next tier
     const label = sShown.length
-      ? _t('{n} 的通過機率走勢，從 {a} 到 {b}；{s}從 {c} 到 {d}', { n: entryName(entry.name), a: ptPct(pts[first], 0), b: ptPct(last, 0), s: entryName(cmp.name), c: ptPct(sShown[0], 0), d: ptPct(sShown[sShown.length - 1], 0) })
-      : entry.name === SITE_ENTRY ? _t('網站最佳預測的通過機率走勢，從 {a} 到 {b}', { a: ptPct(pts[first], 0), b: ptPct(last, 0) })
-        : _t('{n} 的通過機率走勢，從 {a} 到 {b}', { n: entryName(entry.name), a: ptPct(pts[first], 0), b: ptPct(last, 0) });
+      ? _t(po ? '{n} 的升級機率走勢，從 {a} 到 {b}；{s}從 {c} 到 {d}' : '{n} 的通過機率走勢，從 {a} 到 {b}；{s}從 {c} 到 {d}', { n: entryName(entry.name), a: ptPct(pts[first], 0), b: ptPct(last, 0), s: entryName(cmp.name), c: ptPct(sShown[0], 0), d: ptPct(sShown[sShown.length - 1], 0) })
+      : entry.name === SITE_ENTRY ? _t(po ? '網站最佳預測的升級機率走勢，從 {a} 到 {b}' : '網站最佳預測的通過機率走勢，從 {a} 到 {b}', { a: ptPct(pts[first], 0), b: ptPct(last, 0) })
+        : _t(po ? '{n} 的升級機率走勢，從 {a} 到 {b}' : '{n} 的通過機率走勢，從 {a} 到 {b}', { n: entryName(entry.name), a: ptPct(pts[first], 0), b: ptPct(last, 0) });
     // the key names both lines; the dashed one's name is the menu that picks whom to compare with
     const shownCmp = sShown.length ? cmp : null;
     const opt = (value, text, sel) => `<option value="${esc(value)}"${sel ? ' selected' : ''}>${esc(text)}</option>`;
     const menu = others.length ? `<select class="trend-cmp" aria-label="${esc(_t('比較對象'))}">${opt('', _t('不比較'), !cmp)}${others.map((e) => opt(e.name, entryName(e.name), e === cmp)).join('')}</select>` : '';
     const key = menu || sShown.length ? `<div class="trend-key"><span aria-hidden="true"><i></i><em>${esc(entryName(entry.name))}</em></span><span class="k2${shownCmp ? '' : ' off'}"><i aria-hidden="true"></i>${menu || `<em>${esc(entryName(cmp.name))}</em>`}</span></div>` : '';
     return `<div class="panel trend">
-      <div class="card-head"><h2>${_t('通過機率走勢')}</h2><span class="muted">${_t('{n} 場已打完', { n: results })}</span></div>
+      <div class="card-head"><h2>${_t(po ? '升級機率走勢' : '通過機率走勢')}</h2><span class="muted">${_t('{n} 場已打完', { n: results })}</span></div>
       <div class="trend-read" aria-live="polite"></div>
       ${key}
       <svg class="trend-svg" viewBox="0 0 ${TW} ${TH}" role="img" aria-label="${esc(label)}" data-k="trend" data-fx="draw" data-sig="${esc(`${app.tab}|${entry.id}|${shownCmp ? shownCmp.id : ''}`)}">
@@ -1326,7 +1394,7 @@
     let head;
     if (editing) head = `<div class="who"><span class="nm">${app.edit ? _t('修改「{n}」', { n: esc(entryName(app.edit.name)) }) : _t('填寫我的作業')}</span><button class="linkbtn" data-act="cancel">${_t('取消')}</button></div>`;
     // the site's own picks are not a player's entry: no 修改, and a line saying what they are
-    else if (view.kind === 'entry' && view.entry.name === SITE_ENTRY) head = `<div class="who"><span class="nm">${esc(entryName(SITE_ENTRY))}</span></div><p class="hint">${_t('網站在這個階段開打前用「推薦作業」選出的組合，不是玩家填的作業，也不列入排名。')}</p>`;
+    else if (view.kind === 'entry' && view.entry.name === SITE_ENTRY) head = `<div class="who"><span class="nm">${esc(entryName(SITE_ENTRY))}</span></div><p class="hint">${view.entry.late ? _t('網站用這個階段開打前的資料、以「推薦作業」重建的組合，不是玩家填的作業，也不列入排名。') : _t('網站在這個階段開打前用「推薦作業」選出的組合，不是玩家填的作業，也不列入排名。')}</p>`;
     else if (view.kind === 'entry') head = `<div class="who"><span class="nm">${_t('{n} 的作業', { n: esc(view.entry.name) })}</span>${view.entry.late ? `<span class="tag warn" title="${_t('最後修改時間在這個階段開打之後')}">${_t('開賽後修改')}</span>` : ''}<button class="linkbtn" data-act="editEntry">${_t('修改')}</button></div>`;
     else head = `<div class="who"><span class="nm">${_t('還沒有人填作業')}</span></div>`;
     let body = '';
@@ -1341,7 +1409,7 @@
       const fx = (sig) => ` data-k="bigp" data-fx="num" data-sig="${sig}"`;
       body = res
         ? `<div class="bigp"><span>${_t('結果')}</span><b class="${resultCls(res)}"${fx(res)}>${resultText(res)}</b></div>${ch}`
-        : `<div class="bigp"><span>${cfg.type === 'swiss' ? _t('通過機率') : _t('三關全過機率')}</span><b${fx(p == null ? '' : p)}>${passPct(p)}</b></div>
+        : `<div class="bigp"><span>${passWord(cfg, view.kind === 'draft' ? draftPerson() : view.entry)}</span><b${fx(p == null ? '' : p)}>${passPct(p)}</b></div>
         <div class="bar"><i style="width:${p == null ? 0 : (p * 100).toFixed(1)}%"></i></div>${ch}`;
     } else {
       body = `<button class="btn primary block" style="margin-top:12px" data-act="new">${_t('＋ 填寫我的作業')}</button>`;
@@ -1371,8 +1439,8 @@
       const p = e.r ? e.r.pPass : null;
       const sel = app.mode === 'view' && view.kind === 'entry' && view.entry.id === e.id;
       const fill = res === 'ok' ? 100 : res === 'bad' || p == null ? 0 : p * 100;
-      const c = site ? null : coinInfo(e);
-      const coin = c ? coinIcon(c.tier, 'sm', `${_t(c.tier.name)} · ${_t('{a} / {b} 項挑戰', { a: c.done, b: c.total })}`) : '<i class="coin-sp" aria-hidden="true"></i>';
+      const c = coinInfo(e);
+      const coin = coinIcon(c.tier, 'sm', `${_t(c.tier.name)} · ${_t('{a} / {b} 項挑戰', { a: c.done, b: c.total })}`);
       const rk = site ? '<span class="rk"></span>' : `<span class="rk${++rank === 1 ? ' rk1' : ''}">${rank}</span>`;
       // the fill slides to a new pass chance and the row to its new place (FX.fill, data-flip)
       return `<li class="lb-row${site ? ' site' : ''}${sel ? ' sel' : ''}" data-view="${esc(e.id)}" style="--p:${fill.toFixed(1)}%" data-k="e${esc(e.id)}" data-sig="${fill.toFixed(1)}" data-fx="fill" data-flip${site ? ` title="${esc(_t('網站開打前推薦的組合，不列入排名'))}"` : ''}>${rk}<span class="nm">${coin}${esc(entryName(e.name))}${mine.includes(e.id) ? `<em>${_t('我')}</em>` : ''}</span>${res ? `<span class="pp ${resultCls(res)}">${resultText(res)}</span>` : `<span class="pp">${passPct(p)}</span>`}</li>`;
@@ -1382,7 +1450,7 @@
       ${st && st.ready && app.mode !== 'edit' ? `<button class="btn primary block" data-act="new">${_t('＋ 填寫我的作業')}</button>` : ''}
       ${list.length ? `<ol class="lb">${rows}</ol>` : `<p class="empty" style="margin-top:8px">${_t('還沒有人填作業。')}</p>`}
       <p class="hint">${_t('點名字可以在對戰表上看他的作業。')}</p>
-    </div>${app.mode !== 'edit' && view.kind === 'entry' && view.entry.name !== SITE_ENTRY ? coinPanelHtml(view.entry) : ''}`;
+    </div>${app.mode !== 'edit' && view.kind === 'entry' ? coinPanelHtml(view.entry) : ''}`;
     paint($('#right'), html, [app.tab, app.mode, view.kind === 'entry' ? view.entry.id : ''], enterRight);
   }
 

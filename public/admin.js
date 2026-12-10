@@ -152,7 +152,7 @@
 
   function qfCandidates() {
     const po = state.stages.find((s) => s.type === 'playoffs');
-    const fx = state.fixtures.filter((f) => stageOf(f.start) === po && f.status !== 3).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    const fx = state.fixtures.filter((f) => stageOf(f.start) === po && !(f.status === 3 && !f.winner)).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
     const seen = new Set();
     const out = [];
     for (const f of fx) {

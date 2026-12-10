@@ -263,12 +263,16 @@
     return { cfg: st, type: 'playoffs', ready, teams, matches, wins, out, done, firstStart: fx.length ? fx[0].start : null, qfIds: qf.map((f) => f.id) };
   }
 
+  // A fixture OddsPapi lists as cancelled (status 3) is left out, unless it has a result: OddsPapi has marked matches
+  // that were played as cancelled days later (Stage 2, 2026-12-07), and the result (from Liquipedia or the admin) wins.
+  const dropped = (f) => f.status === 3 && !f.winner;
+
   function prepare(state) {
     const stages = state.stages || [];
     const groups = {};
     for (const st of stages) groups[st.id] = [];
     for (const f of state.fixtures || []) {
-      if (f.status === 3 || !f.p1 || !f.p2) continue;
+      if (dropped(f) || !f.p1 || !f.p2) continue;
       const st = stageOf(stages, f.start);
       if (st) groups[st.id].push(f);
     }
@@ -286,7 +290,7 @@
   // stages do not count, and it is measured back from the newest price in the data, not from "now".
   const HALF_LIFE_MATCH_DAYS = 3;
   function matchDayIndexer(fixtures) {
-    const days = [...new Set((fixtures || []).filter((f) => f.status !== 3 && f.start).map((f) => String(f.start).slice(0, 10)))].sort();
+    const days = [...new Set((fixtures || []).filter((f) => !dropped(f) && f.start).map((f) => String(f.start).slice(0, 10)))].sort();
     return (ms) => { // number of match days on or before this moment's UTC date
       if (!ms) return 0;
       const d = new Date(ms).toISOString().slice(0, 10);
@@ -580,6 +584,33 @@
     return { out, proj: { sf: [list(pc.sf0), list(pc.sf1)], f: list(pc.f) } };
   }
 
+  // The playoffs without sampling: 7 matches make 128 possible brackets, each one sample weighted by its chance, with
+  // the same match chances as simulatePlayoffs. evalPO and suggestPO take it like a run's samples (C.w).
+  function exactPO(P, R) {
+    const T = P.teams.length;
+    const rt = P.teams.map((t) => (R[t] != null ? R[t] : 0));
+    const byPair = new Map(P.matches.map((m) => [pk(m.a, m.b), m]));
+    const pWin = (a, b, bo) => {
+      const m = byPair.get(pk(a, b));
+      if (m && m.winner >= 0) return m.winner === a ? 1 : 0;
+      return m && m.pA != null ? (m.a === a ? m.pA : 1 - m.pA) : seriesP(sig(rt[a] - rt[b]), bo);
+    };
+    const two = (a, b, bo) => { const p = pWin(a, b, bo); return [[a, p], [b, 1 - p]]; };
+    const out = new Uint8Array(128 * T);
+    const w = new Float64Array(128);
+    let s = 0;
+    for (const [q0, p0] of two(0, 1, 3)) for (const [q1, p1] of two(2, 3, 3)) for (const [q2, p2] of two(4, 5, 3)) for (const [q3, p3] of two(6, 7, 3)) {
+      for (const [s0, r0] of two(q0, q1, 3)) for (const [s1, r1] of two(q2, q3, 3)) for (const [f, rf] of two(s0, s1, 5)) {
+        const base = s * T;
+        out[base + q0] = 1; out[base + q1] = 1; out[base + q2] = 1; out[base + q3] = 1;
+        out[base + s0] = 2; out[base + s1] = 2;
+        out[base + f] = 3;
+        w[s++] = p0 * p1 * p2 * p3 * r0 * r1 * rf;
+      }
+    }
+    return { P, out, N: 128, w };
+  }
+
   // ---------- evaluation ----------
   const SW_MASK = { w30: 1, adv: 6, l03: 32 };
   const CATS = ['w30', 'adv', 'l03'];
@@ -654,31 +685,39 @@
     return P.out[t] ? 'miss' : 'open';
   }
 
+  // C.w: each sample's weight (exactPO); without it every sample counts once.
+  // Also returns dist (the chance of completing 0…3 of the three challenges, for the Major Coin) and chs (each
+  // challenge's state: 'ok' done, 'bad' out of reach, null open), next to pPass (all three).
   function evalPO(C, picks) {
-    const { P, out, N } = C;
+    const { P, out, N, w } = C;
     const T = P.teams.length;
     const idx = (n) => P.teams.indexOf(n);
     const qf = ((picks && picks.qf) || []).map(idx);
     const sf = ((picks && picks.sf) || []).map(idx);
     const ch = picks && picks.ch ? idx(picks.ch) : -1;
-    let a = 0, b = 0, c = 0, all = 0, exp = 0;
+    let a = 0, b = 0, c = 0, all = 0, exp = 0, W = 0;
     const hq = qf.map(() => 0), hs = sf.map(() => 0);
+    const dist = [0, 0, 0, 0];
     let hc = 0;
     for (let s = 0; s < N; s++) {
       const base = s * T;
+      const ws = w ? w[s] : 1;
       let nq = 0, ns = 0;
-      for (let i = 0; i < qf.length; i++) if (qf[i] >= 0 && out[base + qf[i]] >= 1) { nq++; hq[i]++; }
-      for (let i = 0; i < sf.length; i++) if (sf[i] >= 0 && out[base + sf[i]] >= 2) { ns++; hs[i]++; }
+      for (let i = 0; i < qf.length; i++) if (qf[i] >= 0 && out[base + qf[i]] >= 1) { nq++; hq[i] += ws; }
+      for (let i = 0; i < sf.length; i++) if (sf[i] >= 0 && out[base + sf[i]] >= 2) { ns++; hs[i] += ws; }
       const okC = ch >= 0 && out[base + ch] === 3;
-      if (okC) hc++;
+      if (okC) hc += ws;
       const okQ = nq >= 2, okS = ns >= 1;
-      a += okQ; b += okS; c += okC; exp += okQ + okS + okC;
-      if (okQ && okS && okC) all++;
+      a += okQ * ws; b += okS * ws; c += okC * ws; exp += (okQ + okS + okC) * ws;
+      dist[okQ + okS + okC] += ws;
+      if (okQ && okS && okC) all += ws;
+      W += ws;
     }
+    W = W || 1;
     const picksOut = [];
-    qf.forEach((t, i) => picksOut.push({ cat: 'qf', name: picks.qf[i], p: hq[i] / N, state: poPickState(P, 1, t) }));
-    sf.forEach((t, i) => picksOut.push({ cat: 'sf', name: picks.sf[i], p: hs[i] / N, state: poPickState(P, 2, t) }));
-    if (picks && picks.ch) picksOut.push({ cat: 'ch', name: picks.ch, p: hc / N, state: poPickState(P, 3, ch) });
+    qf.forEach((t, i) => picksOut.push({ cat: 'qf', name: picks.qf[i], p: hq[i] / W, state: poPickState(P, 1, t) }));
+    sf.forEach((t, i) => picksOut.push({ cat: 'sf', name: picks.sf[i], p: hs[i] / W, state: poPickState(P, 2, t) }));
+    if (picks && picks.ch) picksOut.push({ cat: 'ch', name: picks.ch, p: hc / W, state: poPickState(P, 3, ch) });
     // settled: a challenge out of reach fails the entry, all three done pass it (as swissSure for the Swiss stages)
     const challenge = (cat, need) => {
       const ps = picksOut.filter((x) => x.cat === cat);
@@ -687,9 +726,10 @@
     };
     const ch3 = [challenge('qf', 2), challenge('sf', 1), challenge('ch', 1)];
     return {
-      pPass: all / N, pQF: a / N, pSF: b / N, pCH: c / N, exp: exp / N, picks: picksOut,
+      pPass: all / W, pQF: a / W, pSF: b / W, pCH: c / W, exp: exp / W, picks: picksOut,
       hit: picksOut.filter((x) => x.state === 'hit').length, miss: picksOut.filter((x) => x.state === 'miss').length,
       sure: ch3.includes('bad') ? 'bad' : ch3.every((x) => x === 'ok') ? 'ok' : null,
+      dist: dist.map((x) => x / W), chs: ch3,
     };
   }
 
@@ -830,6 +870,25 @@
   // Returns {steps: [{t, kind: 'map'|'result', id, p1, p2, winner, score, live, map, mapScore, round}],
   //          p: {entryId: [chance before the first event, after event 1, …]}}.
   const MATCH_MIN = { 1: 60, 3: 150, 5: 240 }; // match length when the end time is missing
+  // (f, t) -> a copy of fixture f with its price as of moment t from hist (/api/history): the newest stored price at or
+  // before t (a closing one once the match has started), else none, unless f's own closing price predates t. Without
+  // hist every fixture keeps today's price.
+  function pricer(hist) {
+    if (!hist) return (f) => Object.assign({}, f);
+    const prices = new Map();
+    for (const [id, at, o1, o2] of hist.odds || []) {
+      if (!prices.has(id)) prices.set(id, []);
+      prices.get(id).push({ t: Date.parse(at), at, o1, o2 });
+    }
+    for (const l of prices.values()) l.sort((a, b) => a.t - b.t);
+    const priceAt = (id, t) => { let p = null; for (const x of prices.get(id) || []) { if (x.t <= t) p = x; else break; } return p; };
+    return (f, t) => {
+      const x = priceAt(f.id, t);
+      if (x) return Object.assign({}, f, { o1: x.o1, o2: x.o2, oddsAt: x.at, oddsKind: Date.parse(f.start) <= t ? 'closing' : 'latest' });
+      if (Date.parse(f.start) <= t && f.oddsKind === 'closing') return Object.assign({}, f); // a closing price predates the start
+      return Object.assign({}, f, { o1: null, o2: null, oddsAt: null, oddsKind: null });
+    };
+  }
   function stageHistory(state, stageId, N, hist) {
     const st = (state.stages || []).find((s) => s.id === stageId);
     if (!st) return null;
@@ -837,20 +896,12 @@
     // a result that is only inferred today (a fixture stuck in progress) counts as a result here too, or the
     // teams' later matches would never be paired in the replay
     const inferred = new Map((pre ? pre.matches : []).filter((m) => m.src === 'inferred' && m.winner >= 0).map((m) => [m.id, m.winner === m.a ? 1 : 2]));
-    const all = dedupe((state.fixtures || []).filter((f) => f.status !== 3 && f.p1 && f.p2 && stageOf([st], f.start)))
+    const all = dedupe((state.fixtures || []).filter((f) => !dropped(f) && f.p1 && f.p2 && stageOf([st], f.start)))
       .map((f) => (!f.winner && inferred.has(f.id) ? Object.assign({}, f, { winner: inferred.get(f.id), wsrc: 'inferred', live: null }) : f));
     if (!all.length) return null;
     const inStage = new Set(all.map((f) => f.id));
     const endOf = (f) => Date.parse(f.end) || Date.parse(f.start) + (MATCH_MIN[boFromScore(f.score)] || 150) * 60e3;
-    const prices = new Map();
-    if (hist && hist.odds) {
-      for (const [id, at, o1, o2] of hist.odds) {
-        if (!prices.has(id)) prices.set(id, []);
-        prices.get(id).push({ t: Date.parse(at), at, o1, o2 });
-      }
-      for (const l of prices.values()) l.sort((a, b) => a.t - b.t);
-    }
-    const priceAt = (id, t) => { let p = null; for (const x of prices.get(id) || []) { if (x.t <= t) p = x; else break; } return p; };
+    const priceOf = pricer(hist);
     // events: every map that ended (the last one is the result itself), as the map score with the next map at 0:0
     //   - finished series with per-map scores (f.maps): map ends spread over the match by rounds played, or the
     //     first live poll that saw the map score, when that came earlier
@@ -910,9 +961,10 @@
     const entries = (state.entries || []).filter((e) => e.stage === stageId);
     const seed = (((state.v || 1) * 7919) >>> 0) + strHash(st.id) + 1;
     const t0 = Math.min(...all.map((f) => Date.parse(f.start)));
-    // p: each entry's pass chance at each step; sure: whether it was already settled then (evalSwiss / evalPO)
-    const p = {}, sure = {};
-    for (const e of entries) { p[e.id] = []; sure[e.id] = []; }
+    // p: each entry's pass chance at each step; sure: whether it was already settled then (evalSwiss / evalPO);
+    // playoffs only, for the Major Coin: d = evalPO's dist, c = its chs, at each step
+    const p = {}, sure = {}, d = {}, c = {};
+    for (const e of entries) { p[e.id] = []; sure[e.id] = []; d[e.id] = []; c[e.id] = []; }
     let rounds = new Map();
     for (let k = 0; k <= events.length; k++) {
       const t = k ? events[k - 1].t : t0;
@@ -921,13 +973,7 @@
         if (ev.kind === 'result') { known.add(ev.f.id); live.delete(ev.f.id); } else live.set(ev.f.id, ev.live);
       }
       const ready = (f) => [f.p1, f.p2].every((tm) => { const l = byTeam.get(tm); return l.slice(0, l.indexOf(f)).every((g) => known.has(g.id)); });
-      const priced = (f) => { // the fixture with its price as of t
-        if (!hist) return Object.assign({}, f);
-        const x = priceAt(f.id, t);
-        if (x) return Object.assign({}, f, { o1: x.o1, o2: x.o2, oddsAt: x.at, oddsKind: Date.parse(f.start) <= t ? 'closing' : 'latest' });
-        if (Date.parse(f.start) <= t && f.oddsKind === 'closing') return Object.assign({}, f); // a closing price predates the start
-        return Object.assign({}, f, { o1: null, o2: null, oddsAt: null, oddsKind: null });
-      };
+      const priced = (f) => priceOf(f, t); // the fixture with its price as of t
       const fx = [];
       for (const f of state.fixtures || []) if (!inStage.has(f.id)) fx.push(priced(f));
       for (const f of all) {
@@ -940,7 +986,7 @@
       const X = prep[st.id];
       applyLive(X, R);
       if (k === events.length) rounds = new Map(X.matches.map((m) => [m.id, m.round]));
-      if (!X.ready) { for (const e of entries) { p[e.id].push(null); sure[e.id].push(null); } continue; }
+      if (!X.ready) { for (const e of entries) { p[e.id].push(null); sure[e.id].push(null); d[e.id].push(null); c[e.id].push(null); } continue; }
       let C;
       if (X.type === 'swiss') {
         X.seed = computeSeeds(X, R, seedOrder(state, st.id));
@@ -954,6 +1000,8 @@
         const r = C.S ? evalSwiss(C, e.picks) : evalPO(C, e.picks);
         p[e.id].push(r ? r.pPass : null);
         sure[e.id].push(r ? r.sure : null);
+        d[e.id].push(r && r.dist ? r.dist : null);
+        c[e.id].push(r && r.chs ? r.chs : null);
       }
     }
     const steps = events.map((ev) => ({
@@ -964,7 +1012,54 @@
       bo: boOf.get(ev.f.id) || boFromScore(ev.f.score) || null,
       inferred: ev.kind === 'result' && ev.f.wsrc === 'inferred',
     }));
-    return { steps, p, sure };
+    return st.type === 'playoffs' ? { steps, p, sure, d, c } : { steps, p, sure };
+  }
+
+  // The state as it stood at moment t, at or before the first match of stage stageId (its lock): the stage's
+  // first-round matches without results, every price as of t (hist, as in stageHistory; null: today's prices) and no
+  // fixture of a later stage. Lets the site's own picks be worked out again after the lock from what was known before.
+  function stateAt(state, stageId, t, hist) {
+    const st = (state.stages || []).find((s) => s.id === stageId);
+    if (!st) return null;
+    const priced = pricer(hist);
+    const all = dedupe((state.fixtures || []).filter((f) => !dropped(f) && f.p1 && f.p2 && stageOf([st], f.start)));
+    const seen = new Set(), first = [];
+    for (const f of all) { // first round: neither team has played in the stage before
+      if (!seen.has(f.p1) && !seen.has(f.p2)) first.push(f);
+      seen.add(f.p1); seen.add(f.p2);
+    }
+    const fixtures = [];
+    for (const f of state.fixtures || []) {
+      if (!stageOf([st], f.start) && Date.parse(f.start) < t) fixtures.push(Object.assign(priced(f, t), { live: null }));
+    }
+    for (const f of first) {
+      fixtures.push(Object.assign(priced(f, t), { status: 0, winner: null, wsrc: null, score: null, detail: null, maps: null, mapNames: null, live: null, tstart: null, end: null }));
+    }
+    return Object.assign({}, state, { fixtures });
+  }
+
+  // The site's own picks for a stage (its 推薦作業, kept as the 網站最佳預測 entry) from the state at moment t
+  // (stateAt): exact for the playoffs (exactPO), from a run of N for a Swiss stage. { picks, r } or null while the
+  // stage is not ready.
+  function siteSuggest(state, stageId, t, hist, N) {
+    const S1 = stateAt(state, stageId, t, hist);
+    if (!S1) return null;
+    S1.entries = [];
+    const st = S1.stages.find((x) => x.id === stageId);
+    if (st.type === 'playoffs') {
+      const prep = prepare(S1);
+      const R = ratingsFor(S1, prep);
+      const X = prep[stageId];
+      applyLive(X, R);
+      if (!X.ready) return null;
+      const C = exactPO(X, R);
+      const picks = suggestPO(C);
+      return picks && { picks, r: evalPO(C, picks) };
+    }
+    const { cache } = runAll(S1, N);
+    const C = cache[stageId];
+    const picks = C ? suggestSwiss(C) : null;
+    return picks && { picks, r: evalSwiss(C, picks) };
   }
 
   // Pass chance of every entry of a stage if a match in progress ends with each side winning: the stage is
@@ -973,7 +1068,7 @@
   function whatIf(state, st, X, R, n, seed, entries) {
     return X.matches.filter((m) => m.pLive && m.winner < 0).map((m) => {
       // sure: whether that result would settle the entry (evalSwiss / evalPO), so a real 0% is told from a tiny chance
-      const pass = {}, sure = {};
+      const pass = {}, sure = {}, dist = {}, chs = {}; // dist, chs: playoffs only (evalPO), for the Major Coin
       for (const w of [1, 2]) {
         const fixtures = (state.fixtures || []).map((f) => (f.id === m.id
           ? Object.assign({}, f, { winner: w, wsrc: 'whatif', score: null, detail: null, maps: null, live: null, status: 2 }) : f));
@@ -990,9 +1085,13 @@
           const r = C.S ? evalSwiss(C, e.picks) : evalPO(C, e.picks);
           (pass[e.id] = pass[e.id] || [null, null])[w - 1] = r ? r.pPass : null;
           (sure[e.id] = sure[e.id] || [null, null])[w - 1] = r ? r.sure : null;
+          if (r && r.dist) {
+            (dist[e.id] = dist[e.id] || [null, null])[w - 1] = r.dist;
+            (chs[e.id] = chs[e.id] || [null, null])[w - 1] = r.chs;
+          }
         }
       }
-      return { id: m.id, a: X.teams[m.a], b: X.teams[m.b], p: m.pA, n, pass, sure };
+      return { id: m.id, a: X.teams[m.a], b: X.teams[m.b], p: m.pA, n, pass, sure, dist, chs };
     });
   }
 
@@ -1069,5 +1168,5 @@
     return { ratings: R, stages, N: result.N };
   }
 
-  G.SimCore = { runAll, rescoreEntries, stageHistory, evalSwiss, evalPO, suggestSwiss, suggestPO, seriesP, devig, invSeries, prepare, fitRatings, matchDayIndexer, liveSeriesP, mapFrom, roundRate };
+  G.SimCore = { runAll, rescoreEntries, stageHistory, stateAt, siteSuggest, exactPO, evalSwiss, evalPO, suggestSwiss, suggestPO, seriesP, devig, invSeries, prepare, fitRatings, matchDayIndexer, liveSeriesP, mapFrom, roundRate };
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -44,7 +44,7 @@ After a deploy, anyone with the site open sees "The site was updated"; clicking 
     - Swiss (`swissSure`): every outcome of the drawn, unfinished matches is tried. If every outcome leaves it with at least 5 correct, it has passed; if no outcome gets it to 5 (even with all its other open picks coming good), it has failed.
     - This catches results earlier than only counting "5 correct or 6 wrong". Example: the site's best picks for Stage 3 on 2026-12-05 had 1 correct and 5 wrong, and needed all 4 remaining Advance picks to come good. But two of them, NAVI and BetBoom, played each other in the 1-2 pool, and the loser was out at 1-3, so the entry had already failed.
     - Rounds not drawn yet count as open: every team can still win or lose. So a result is sometimes recognized a little late, but an entry that still has a chance is never called settled.
-    - Playoffs: failed as soon as one of its three challenges is out of reach; passed once all three are done.
+    - Playoffs: failed as soon as one of its three challenges is out of reach; passed once all three are done. The page shows the playoffs in terms of the coin instead (see the Major Coin under "Known limitations"), so `evalPO` also returns each challenge's state (`chs`) and the chance of completing 0 to 3 of them (`dist`), from which the page works out its own `sure`.
     - The two outcomes in "Live now" (`whatIf`) and every point of the trend chart (`stageHistory`) carry the same `sure`:
       - "Live now": when a team winning would settle the entry, the row shows "Passed" (orange) or "Failed" (grey), as on the leaderboard, still with its ▲▼ change.
       - Trend chart: 0% or 100% only when settled.
@@ -223,18 +223,24 @@ Load the generated SQL into the live D1 with `npx wrangler d1 execute cs2-pickem
 
 ## Site's best picks
 
-- "Site's best picks" on the leaderboard (網站最佳預測 in Chinese) is the site's own entry: before each stage starts, it's worked out with a 1,000,000-run "Suggest picks" (`suggestSwiss` / `suggestPO`), and it isn't changed after that.
-- The add-entry API requires Turnstile, so this entry is written straight into D1:
-  - One `entries` row: `picks` is JSON (Swiss `{w30, l03, adv}`, playoffs `{qf, sf, ch}`), `pin` is `salt:sha256(salt:pin)` (as in `makePin`), and `updated_at` must be earlier than the stage's first match.
-  - Then run `DELETE FROM kv WHERE k = 'state_cfg'`, and the next cron run rebuilds the snapshot.
-- The name is reserved for the site (`RESERVED_NAMES` in `src/worker.js`; Traditional Chinese, Simplified Chinese and English all count): a new entry can't use it, and an edit can't rename an entry to it. The site's own entry can still be edited with its PIN as usual.
+- "Site's best picks" on the leaderboard (網站最佳預測 in Chinese) is the site's own entry: worked out once per stage with "Suggest picks" (`suggestSwiss` / `suggestPO`), and not changed after that.
+- The cron adds it (`siteEntryStep` in `src/worker.js`, every minute after the sync):
+  - In the 30 minutes before the stage's first match, from the data at that moment (`SITE_LEAD`).
+  - If that was missed (say the cron didn't run), it's rebuilt after the first match from what was known before it: for each match only the last price in `odds_hist` before the first match, and only the stage's first-round matches, with no results (`stateAt` in `sim-core.js`). Its `updated_at` is then later than the first match, and the page's explanation says it was rebuilt from pre-lock data.
+  - Only while the stage is on (before its `to` in `STAGES`), so finished stages aren't filled in.
+  - The Cloudflare free plan gives an invocation 10 ms of CPU (a little more now and then is tolerated), so:
+    - The playoffs aren't simulated: the 128 ways the 7 matches can go are each given their exact chance (`exactPO`), which gives the exact best picks, the same as a 1,000,000-run pass chose.
+    - A Swiss stage uses 4,000 runs (`SITE_N`). On the data from before Stage 3 started it chose the same picks as 1,000,000 runs.
+    - An invocation that goes over the CPU limit is cut off, so each stage gets up to 3 tries (counted in kv `site_pick` before the work), each with a quarter of the runs of the last.
+  - Its PIN is random and never shown; to edit or delete it, use the admin password. The sync log gets a line "Site's best picks: …".
+- The name is reserved for the site (`RESERVED_NAMES` in `src/worker.js`; Traditional Chinese, Simplified Chinese and English all count): a new entry can't use it, and an edit can't rename an entry to it.
 - How it's shown depends on the language (`SITE_ENTRY`, `entryName` in `public/app.js`). Its card title is just the name, without the usual "’s picks".
-- It takes no part in the coin: its leaderboard row shows no coin (a blank of the same width keeps the rows aligned), and selecting it shows no "Major Coin" panel.
+- It has a coin like the players (the user asked for this on 2026-12-10): its leaderboard row shows its coin, and selecting it shows the "Major Coin" panel, linked across stages by its name.
 - It isn't a player's entry, only a reference:
-  - The leaderboard sorts it among the players by pass chance, but it has no rank (player ranks skip it) and isn't counted in the number of entries.
+  - The leaderboard sorts it among the players by its chance, but it has no rank (player ranks skip it) and isn't counted in the number of entries.
   - Its row is grey with a dashed border, matching its dashed line on the trend chart; hovering explains that it isn't ranked.
-  - Selecting it shows no "Edit", only a line of explanation. To change it, edit D1 directly.
-- The Stage 3 one was added on 2026-12-01. The playoffs one must be added before the playoffs start, under the same name (the page recognizes it by name).
+  - Selecting it shows no "Edit", only a line of explanation.
+- The Stage 3 one was written into D1 by hand on 2026-12-01 (with the odds of that moment, about 7 hours before the first match). The playoffs one was rebuilt on 2026-12-10, after the first match, from the data as it stood before it.
 
 ## Admin page
 
@@ -346,6 +352,11 @@ Also update the event name and the screenshots (`docs/`) in the README.
 - The coin links entries across stages by name (case-insensitive, ignoring leading and trailing spaces).
   - If a stage has no entry under the same name, that stage's challenges count as not done.
   - The coin always counts as activated.
+  - The playoffs number is "the chance the coin reaches its next tier", not all three challenges (the user asked for this on 2026-12-10): in the game each of the three playoffs challenges counts on its own.
+    - The target is the next tier above where the person stands without the playoffs' three (their other stages' challenges, activating the coin, filling in the playoffs picks). The number is the chance of completing at least as many of the three as that takes (`coinTarget`, `coinChance`, `coinR` in `app.js`).
+    - The big number on the left, the leaderboard (also sorted by it), "Live now" and the trend chart all use it; a settled result reads "Upgraded" or "No upgrade". Everyone's target is different, so the leaderboard numbers don't compare like for like.
+    - "Suggest picks" and the site's best picks still choose the picks most likely to clear all three.
+- OddsPapi has marked matches cancelled days after they were played (`status` 3, two Stage 2 matches on 2026-12-07). A match with a winner always counts; only a cancelled match without one is left out (`dropped` in `sim-core.js` and `worker.js`).
 
 ## Odds over time and history data
 
